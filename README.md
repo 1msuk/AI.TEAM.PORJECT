@@ -30,14 +30,45 @@ AI 프로덕트 과정(2026.12.15 ~ 2027.1.6, 15일) 팀 프로젝트 저장소�
 ## 폴더 구조
 ```
 .
-├── docs/        # 활동지, 문제 정의서, PRD, 실험 기록 (날짜별)
-├── prompts/     # 프롬프트 버전 파일 (v1.txt, v2.txt ...)
-├── data/        # 정제된 참고 자료, 평가용 테스트 세트
-│   └── raw/     # 원본 (커밋하지 않음)
-├── supabase/    # 테이블 생성 SQL, RLS 정책
-├── src/         # 화면과 서버 함수
+├── backend/     # 서버 코드 (파이썬): 질문 처리, 검색, 답변 생성
+├── frontend/    # 화면 (HTML 한 파일)
+├── database/    # 데이터베이스 설계 (Supabase SQL)
+├── data/        # 자료: 가상 학사 PDF, 채점용 시험 문제
+│   └── raw/     # 수집한 원본 (커밋하지 않음)
+├── prompts/     # AI 지시문 버전 파일 (v1.txt, v2.txt ...)
+├── tools/       # 도구: 자료 수집기, 채점기
+├── tests/       # 자동 검사
+├── docs/        # 문서: 활동지, 기획서, 실험 결과
+├── run.bat      # 윈도우 실행 파일 (더블클릭)
+├── run.sh       # 맥·리눅스 실행 파일
 └── .env.example # 환경변수 이름만 기록 (실제 값은 .env, 커밋 금지)
 ```
+
+## 폴더 한눈에 보기
+
+폴더를 누르면 그 폴더의 한국어 설명서가 함께 보입니다.
+
+| 폴더 | 쉽게 말하면 | 주로 보는 사람 |
+|---|---|---|
+| [`backend/`](backend/) | **서버 코드.** 질문을 받아 자료를 찾고 답을 만드는 두뇌 | AI 구현 |
+| [`frontend/`](frontend/) | **화면.** 질문하기, 내 자료, 대시보드 | UX/UI |
+| [`database/`](database/) | **데이터베이스 설계.** 자료·질문 기록·피드백을 저장하는 표 | AI 구현, 운영 |
+| [`data/`](data/) | **자료.** 답의 근거가 되는 PDF, 채점용 시험 문제 | PM, AI 구현 |
+| [`prompts/`](prompts/) | **AI 지시문.** "이렇게 답해"라는 규칙, 버전별 보관 | AI 구현 |
+| [`tools/`](tools/) | **도구.** 자료 수집기, 채점기 | 전원 |
+| [`tests/`](tests/) | **자동 검사.** 고친 뒤 기능이 망가지지 않았는지 확인 | 개발 |
+| [`docs/`](docs/) | **문서.** 활동지, 기획서, 실험 결과 | PM, 전원 |
+
+## 가장 쉽게 실행하기
+
+1. [Python](https://www.python.org/downloads/)을 설치합니다. 윈도우는 설치 화면에서 **Add python.exe to PATH**를 꼭 체크합니다.
+2. 이 저장소를 내려받습니다 (초록색 **Code** 버튼 > **Download ZIP** 후 압축 풀기, 또는 `git clone`).
+3. 실행 파일을 엽니다.
+   - 윈도우: `run.bat` 더블클릭
+   - 맥: 터미널에서 폴더로 이동 후 `./run.sh`
+4. 브라우저에서 http://localhost:8000 을 엽니다. 처음 한 번은 설치 때문에 1~2분 걸립니다.
+
+API 키가 없어도 가상 학사 자료로 바로 질문해 볼 수 있습니다.
 
 ## 15일 진행
 | 단계 | 기간 | 산출물 | 상태 |
@@ -90,7 +121,7 @@ cp .env.example .env   # 각자 값 입력. .env는 커밋하지 않습니다.
 
 | 기능 | 우선순위 | 상태 | 위치 |
 |---|---|---|---|
-| PDF 업로드 (텍스트 PDF, 쪽 번호 보존, 30쪽·10MB·5개 제한, 중복 파일 감지) | Must | 구현·테스트 | `src/app/pdf_loader.py`, `service.py` |
+| PDF 업로드 (텍스트 PDF, 쪽 번호 보존, 30쪽·10MB·5개 제한, 중복 파일 감지) | Must | 구현·테스트 | `backend/app/pdf_loader.py`, `service.py` |
 | 조각 나누기 (쪽 경계를 넘지 않음) | Must | 구현·테스트 | `pdf_loader.py` |
 | 검색 (BM25, 한국어 조사 제거 + 2글자 단위) | Must | 구현·테스트 | `retriever.py`, `text.py` |
 | 근거 답변 (파일명·쪽·원문 일부) | Must | 구현·테스트 | `service.py`, `llm.py` |
@@ -99,13 +130,13 @@ cp .env.example .env   # 각자 값 입력. .env는 커밋하지 않습니다.
 | 피드백 (도움이 됨/아쉬움 + 이유, 다시 누르면 변경) | Must | 구현·테스트 | `store.py` |
 | 로그 저장 (질문, 답변, 응답 시간, 프롬프트 버전, 오류) | Must | 구현·테스트 | `store.py` |
 | 학교 자료 기본 탑재, 자료 범위 선택 (전체/학교/내 자료) | Should | 구현·테스트 | `service.py` |
-| 내 파일 목록·삭제, 근거 클릭 시 PDF 해당 쪽 열기 | Should | 구현·테스트 | `src/web/index.html` |
+| 내 파일 목록·삭제, 근거 클릭 시 PDF 해당 쪽 열기 | Should | 구현·테스트 | `frontend/index.html` |
 | Claude API 답변 생성 | Should | 구현, 단위 테스트는 가짜 응답으로 확인 (실제 키로는 미확인) | `llm.py` |
 | 답변 검증 (숫자·문장이 근거에 있는지) | 실험 | 구현·테스트, 기본 꺼짐 | `verifier.py` |
 | 대시보드 (질문 수, 응답 시간, 도움이 됨 비율, 찾지 못함 비율, 오류율, 버전별 비교) | 운영 | 구현·테스트 | `/api/stats`, 화면 대시보드 탭 |
-| 평가 스크립트 (근거 정확도, 지어낸 답변 수) | 평가 | 구현·테스트 | `scripts/evaluate.py` |
-| 자료 수집 스크립트 (출처·수집일·해시 기록) | 데이터 | 구현·테스트 (가짜 서버로 확인) | `scripts/collect_pdfs.py` |
-| Supabase (pgvector, RLS, 익명 로그인) | 배포 | SQL 초안만 작성, 미검증 | `supabase/schema.sql` |
+| 평가 스크립트 (근거 정확도, 지어낸 답변 수) | 평가 | 구현·테스트 | `tools/evaluate.py` |
+| 자료 수집 스크립트 (출처·수집일·해시 기록) | 데이터 | 구현·테스트 (가짜 서버로 확인) | `tools/collect_pdfs.py` |
+| Supabase (pgvector, RLS, 익명 로그인) | 배포 | SQL 초안만 작성, 미검증 | `database/supabase_schema.sql` |
 | 배포, 학사 일정 달력, 음성 질문 | Could | 미착수 | |
 
 | 질문하기 | 내 자료 | 대시보드 |
@@ -115,6 +146,8 @@ cp .env.example .env   # 각자 값 입력. .env는 커밋하지 않습니다.
 화면의 자료는 `data/sample_school/`의 **가상대학교** 자료입니다. 실제 학교 기준이 아닙니다.
 
 ## 3. 실행 방법
+
+실행 파일(`run.bat`, `run.sh`)을 쓰지 않고 직접 실행하는 방법입니다.
 
 ```bash
 # 1) 설치 (Python 3.10 이상)
@@ -126,13 +159,13 @@ pip install -r requirements.txt
 cp .env.example .env
 
 # 3) 서버 실행 후 브라우저에서 http://localhost:8000
-uvicorn app.main:app --app-dir src --reload
+uvicorn app.main:app --app-dir backend --reload
 
 # 4) 테스트
 pytest
 
 # 5) 평가 세트 채점 (결과는 docs/experiments/ 에 저장)
-python scripts/evaluate.py --name baseline
+python tools/evaluate.py --name baseline
 ```
 
 Claude API로 답변을 만들려면 `.env`에 `LLM_PROVIDER=anthropic`과 `ANTHROPIC_API_KEY`를 넣습니다. 키는 서버에서만 읽고 브라우저로 보내지 않습니다.
@@ -140,10 +173,10 @@ Claude API로 답변을 만들려면 `.env`에 `LLM_PROVIDER=anthropic`과 `ANTH
 ## 4. 구조
 
 ```
-[브라우저 src/web/index.html]
+[브라우저 frontend/index.html]
    │  POST /api/ask  {question, scope}   헤더 X-User-Id (익명 ID)
    ▼
-[서버 src/app/main.py → service.py]
+[서버 backend/app/main.py → service.py]
    1) 입력 확인 (빈 질문, 300자 초과, 범위 값)
    2) 볼 수 있는 자료만 골라 검색 (학교 자료 + 내 자료)      retriever.py
    3) 질문 핵심어가 충분히 맞는 조각만 남김 (MIN_COVERAGE)
@@ -154,7 +187,7 @@ Claude API로 답변을 만들려면 `.env`에 `LLM_PROVIDER=anthropic`과 `ANTH
 {answer, sources[{file, page, excerpt}], found, log_id, latency_ms, prompt_version}
 ```
 
-| 모듈 | 역할 |
+| 모듈 (`backend/app/` 안) | 역할 |
 |---|---|
 | `config.py` | 환경변수 설정. 비밀 값은 코드에 없음 |
 | `text.py` | 줄바꿈 정리, 문장 나누기(날짜 마침표 보호), 조사 제거, 토큰 만들기 |
@@ -191,7 +224,7 @@ Claude API로 답변을 만들려면 `.env`에 `LLM_PROVIDER=anthropic`과 `ANTH
 2. 주소를 `data/sources.csv`에 적습니다 (`data/sources.example.csv` 복사).
 3. 수집 스크립트를 실행합니다. 파일은 `data/raw/`에, 출처·수집일·해시는 `data/raw/manifest.csv`에 남습니다.
    ```bash
-   python scripts/collect_pdfs.py
+   python tools/collect_pdfs.py
    ```
 4. 아래 점검표를 확인한 파일만 `data/school/`로 옮깁니다.
 5. `.env`에 `SCHOOL_DATA_DIR=data/school`을 넣고 서버를 다시 시작하면 자동으로 적재됩니다. 같은 파일은 다시 넣지 않습니다.
@@ -277,9 +310,9 @@ Claude API로 답변을 만들려면 `.env`에 `LLM_PROVIDER=anthropic`과 `ANTH
 | exp-04 | 범위 기준을 낮추면 놓치는 질문이 줄지만 지어낸 답이 늘 수 있다 | `MIN_COVERAGE` 0.45 → 0.35 | 위와 같음 | 정확도와 지어낸 답변의 맞교환 |
 
 ```bash
-python scripts/evaluate.py --name baseline
-VERIFY_ANSWERS=1 python scripts/evaluate.py --name exp-01-verify
-MIN_COVERAGE=0.35 python scripts/evaluate.py --name exp-04-coverage
+python tools/evaluate.py --name baseline
+VERIFY_ANSWERS=1 python tools/evaluate.py --name exp-01-verify
+MIN_COVERAGE=0.35 python tools/evaluate.py --name exp-04-coverage
 ```
 
 ## 8. 설계 결정과 트러블슈팅 기록

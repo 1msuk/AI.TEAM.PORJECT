@@ -68,7 +68,7 @@
 
 ## 8. 저장소와 보안 규칙
 - 저장소: https://github.com/1msuk/AI.TEAM.PORJECT
-- 폴더: docs/(문서), prompts/(프롬프트 버전), data/(정제 자료, raw/는 커밋 금지), supabase/(SQL), src/(코드)
+- 폴더: backend/(서버 코드), frontend/(화면), database/(DB 설계), data/(자료, raw/는 커밋 금지), prompts/(AI 지시문), tools/(수집·채점 도구), tests/(자동 검사), docs/(문서)
 - API 키, Supabase service_role 키, DB 비밀번호는 코드와 저장소에 넣지 않고 .env로 관리한다
 - AI 키는 브라우저 코드에 두지 않는다
 - 실제 개인정보는 실습 데이터로 쓰지 않는다

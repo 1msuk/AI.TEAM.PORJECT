@@ -1,7 +1,7 @@
 """BM25 기반 검색기.
 
 로컬 개발과 평가에서 API 키 없이 동작하는 기본 검색기다.
-임베딩 + pgvector 검색(supabase/schema.sql의 match_chunks)으로 바꿀 때도
+임베딩 + pgvector 검색(database/supabase_schema.sql의 match_chunks)으로 바꿀 때도
 search()의 입력과 출력 형식만 지키면 나머지 코드는 그대로 쓸 수 있다.
 
 시간 복잡도: 질의 토큰 q개, 후보 조각 n개일 때 O(q·n). 수천 조각까지는 충분하다.

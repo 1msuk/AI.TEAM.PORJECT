@@ -19,6 +19,11 @@ except ImportError:  # python-dotenv가 없어도 동작해야 한다.
 ROOT_DIR = Path(__file__).resolve().parents[2]
 
 
+def _resolve(path: str) -> Path:
+    p = Path(path)
+    return p if p.is_absolute() else ROOT_DIR / p
+
+
 def _env_bool(name: str, default: bool) -> bool:
     value = os.getenv(name)
     if value is None:
@@ -46,18 +51,19 @@ def _env_float(name: str, default: float) -> float:
 class Settings:
     """서비스 전체 설정. 테스트에서는 필요한 값만 바꿔 새로 만든다."""
 
-    db_path: Path = field(default_factory=lambda: Path(os.getenv("DB_PATH", ROOT_DIR / "var" / "app.db")))
-    upload_dir: Path = field(default_factory=lambda: Path(os.getenv("UPLOAD_DIR", ROOT_DIR / "var" / "uploads")))
+    db_path: Path = field(default_factory=lambda: _resolve(os.getenv("DB_PATH") or str(ROOT_DIR / "var" / "app.db")))
+    upload_dir: Path = field(default_factory=lambda: _resolve(os.getenv("UPLOAD_DIR") or str(ROOT_DIR / "var" / "uploads")))
+    # 비워 두면 가상 학사 자료(data/sample_school)를 쓴다. 상대 경로는 저장소 최상위 기준이다.
     school_data_dir: Path | None = field(
-        default_factory=lambda: Path(p) if (p := os.getenv("SCHOOL_DATA_DIR", str(ROOT_DIR / "data" / "sample_school"))) else None
+        default_factory=lambda: _resolve(os.getenv("SCHOOL_DATA_DIR") or str(ROOT_DIR / "data" / "sample_school"))
     )
     prompts_dir: Path = field(default_factory=lambda: ROOT_DIR / "prompts")
-    prompt_version: str = field(default_factory=lambda: os.getenv("PROMPT_VERSION", "v1"))
+    prompt_version: str = field(default_factory=lambda: os.getenv("PROMPT_VERSION") or "v1")
 
     # AI 호출 설정. LLM_PROVIDER=none 이면 키 없이 근거 문장 추출 방식으로 동작한다.
-    llm_provider: str = field(default_factory=lambda: os.getenv("LLM_PROVIDER", "none").lower())
+    llm_provider: str = field(default_factory=lambda: (os.getenv("LLM_PROVIDER") or "none").lower())
     anthropic_api_key: str | None = field(default_factory=lambda: os.getenv("ANTHROPIC_API_KEY") or None)
-    anthropic_model: str = field(default_factory=lambda: os.getenv("ANTHROPIC_MODEL", "claude-sonnet-5-5"))
+    anthropic_model: str = field(default_factory=lambda: os.getenv("ANTHROPIC_MODEL") or "claude-sonnet-5-5")
     llm_timeout_s: float = field(default_factory=lambda: _env_float("LLM_TIMEOUT_S", 20.0))
 
     # 입력 제한 (교재 Day 3·7: 길이 제한은 화면과 서버 양쪽에서 확인)
@@ -74,7 +80,7 @@ class Settings:
     # Day 10 실험: 답변 검증 단계 켜기
     verify_answers: bool = field(default_factory=lambda: _env_bool("VERIFY_ANSWERS", False))
     not_found_contact: str = field(
-        default_factory=lambda: os.getenv("NOT_FOUND_CONTACT", "학사지원팀 등 담당 부서에 문의해 주세요.")
+        default_factory=lambda: os.getenv("NOT_FOUND_CONTACT") or "학사지원팀 등 담당 부서에 문의해 주세요."
     )
 
     @property

@@ -5,8 +5,8 @@ data/sources.csv 에 적은 주소에서 PDF를 내려받아 data/raw/ 에 저�
 원본(data/raw/)은 커밋하지 않는다. 확인을 마친 파일만 data/school/ 로 옮겨 서비스에 적재한다.
 
 사용법:
-    python scripts/collect_pdfs.py                       # data/sources.csv 사용
-    python scripts/collect_pdfs.py --sources my.csv --delay 2
+    python tools/collect_pdfs.py                       # data/sources.csv 사용
+    python tools/collect_pdfs.py --sources my.csv --delay 2
 
 sources.csv 열: url,publisher,title,note
 """

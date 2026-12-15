@@ -5,7 +5,7 @@ LibreOffice(soffice)로 HTML을 PDF로 변환하므로 개발 PC에서만 실행
 생성된 PDF는 data/sample_school/ 에 커밋해 두어 테스트와 CI가 그대로 사용한다.
 
 사용법:
-    python scripts/make_sample_pdfs.py
+    python tools/make_sample_pdfs.py
 """
 
 from __future__ import annotations

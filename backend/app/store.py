@@ -1,6 +1,6 @@
 """SQLite 저장소 (로컬 개발·평가용).
 
-테이블 구조는 supabase/schema.sql과 같은 이름·열을 쓴다.
+테이블 구조는 database/supabase_schema.sql과 같은 이름·열을 쓴다.
 배포 단계에서 Supabase로 옮길 때 이 모듈의 메서드만 Supabase 클라이언트로 바꾸면 된다.
 """
 

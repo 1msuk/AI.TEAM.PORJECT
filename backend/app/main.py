@@ -1,11 +1,11 @@
 """FastAPI 서버.
 
-실행:  uvicorn app.main:app --app-dir src --reload
+실행:  uvicorn app.main:app --app-dir backend --reload
 화면:  http://localhost:8000
 
 사용자 구분: 로컬 MVP는 브라우저가 만든 익명 ID(UUID)를 X-User-Id 헤더로 보낸다.
 이것은 인증이 아니라 '자료 구분용' 값이다. 배포 단계에서는 Supabase 익명 로그인의
-auth.uid()와 RLS로 바꾼다 (supabase/schema.sql 참고).
+auth.uid()와 RLS로 바꾼다 (database/supabase_schema.sql 참고).
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ from .service import NotFoundError, QAService, UserInputError
 from .store import Store
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-WEB_DIR = ROOT_DIR / "src" / "web"
+WEB_DIR = ROOT_DIR / "frontend"
 
 
 class AskIn(BaseModel):

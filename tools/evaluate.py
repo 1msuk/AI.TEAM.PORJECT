@@ -9,8 +9,8 @@ data/eval/testset.csv 의 질문을 서비스에 넣고 자동으로 채점한�
 (답변 문장 자체의 품질은 사람이 평가 기준표로 따로 채점한다.)
 
 사용법:
-    python scripts/evaluate.py                                  # 기본 설정(추출형, 프롬프트 v1)
-    VERIFY_ANSWERS=1 python scripts/evaluate.py --name exp-01   # 검증 단계를 켠 실험
+    python tools/evaluate.py                                  # 기본 설정(추출형, 프롬프트 v1)
+    VERIFY_ANSWERS=1 python tools/evaluate.py --name exp-01   # 검증 단계를 켠 실험
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(ROOT / "backend"))
 
 from app.config import load_settings  # noqa: E402
 from app.llm import build_generator  # noqa: E402
