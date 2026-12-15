@@ -1,0 +1,38 @@
+# 환경 변수 / 비밀 정보
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+serviceAccountKey*.json
+**/google-services.json
+**/GoogleService-Info.plist
+firebase-debug.log
+.firebase/
+
+# 실제 고객 데이터 (가상 데이터만 커밋)
+data/private/
+*.xlsx
+!docs/samples/*.xlsx
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Node
+node_modules/
+dist/
+build/
+
+# Flutter / Dart
+.dart_tool/
+.flutter-plugins*
+.packages
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
