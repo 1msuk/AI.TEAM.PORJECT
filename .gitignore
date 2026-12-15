@@ -11,9 +11,7 @@ firebase-debug.log
 .firebase/
 
 # 실제 고객 데이터 (가상 데이터만 커밋)
-data/private/
-*.xlsx
-!docs/samples/*.xlsx
+data/raw/
 
 # Python
 __pycache__/
