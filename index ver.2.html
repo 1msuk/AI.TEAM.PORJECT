@@ -1,0 +1,678 @@
+<!doctype html>
+<!--
+  ============================================================================
+  frontend/index.html — 근거형 문서 질의응답 웹 화면 (단일 파일, 리디자인 버전)
+  ============================================================================
+  기능(API 호출, 익명 사용자 ID, 업로드, 피드백, 대시보드)은 기존과 같고 화면 디자인만 바뀌었습니다.
+    1) <style>   : 디자인(CSS)
+    2) <body>    : 헤더(상단 메뉴) → 탭 3개(질문하기/내 자료/대시보드) → 푸터 → 모바일 하단 탭바
+    3) <script>  : 동작(JavaScript)
+
+  [바뀐 점]
+    - 상단 헤더에 로고 + 메뉴 (PC). 모바일에서는 하단 탭바(아이콘 + 글자)
+    - 질문하기 탭: 큰 제목의 히어로 영역, 버튼 2개, '많이 묻는 질문' 목록, TIP 안내 상자
+    - 내 자료 탭: 업로드 한도 진행률 막대, 끌어다 놓을 수 있는 업로드 영역
+    - 탭 버튼은 [data-tab] 이 붙은 모든 요소(헤더·하단 탭바·푸터·히어로 버튼)가 같이 동작
+
+  [사용하는 서버 API] (backend/app/main.py)
+    POST /api/ask · POST /api/feedback · GET/POST /api/documents
+    DELETE /api/documents/{id} · GET /api/documents/{id}/file · GET /api/stats
+
+  [주의] 브라우저 코드는 누구나 볼 수 있으므로 API 키 등 비밀값을 넣지 마세요.
+  ============================================================================
+-->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>근거형 문서 질의응답</title>
+<!-- Pretendard 글꼴 (불러오지 못하면 시스템 글꼴로 표시) -->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+<style>
+  /* ==========================================================================
+     1. 디자인 토큰 — 테마 색은 --primary 만 바꾸면 전체가 바뀜
+     ========================================================================== */
+  :root {
+    --bg: #f7f8fb; --card: #ffffff; --text: #0f172a; --muted: #64748b; --line: #e7eaf0;
+    --primary: #1e40af; --primary-dark: #172f80; --primary-weak: #eef2ff;
+    --accent: #f59e0b; --accent-weak: #fff7e6;
+    --ok: #15803d; --warn: #b45309; --bad: #b91c1c;
+    --radius: 16px; --shadow: 0 1px 2px rgba(15,23,42,.04), 0 4px 16px rgba(15,23,42,.05);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Pretendard", system-ui, -apple-system, "Noto Sans KR", sans-serif; background: var(--bg); color: var(--text); -webkit-font-smoothing: antialiased; }
+  button { font: inherit; }
+  svg { flex-shrink: 0; }
+
+  /* ==========================================================================
+     2. 헤더 (상단 고정, 반투명 흰 배경)
+     ========================================================================== */
+  header { position: sticky; top: 0; z-index: 10; background: rgba(255,255,255,.85); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
+  .header-inner { max-width: 1040px; margin: 0 auto; padding: 12px 20px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+  .brand { display: flex; align-items: center; gap: 10px; text-decoration: none; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
+  .logo { width: 36px; height: 36px; border-radius: 10px; background: var(--primary); color: #fff; display: grid; place-items: center; }
+  .brand strong { display: block; font-size: 16px; font-weight: 800; letter-spacing: -.02em; }
+  .brand small { display: block; font-size: 12px; color: var(--muted); }
+
+  /* PC 메뉴 — 모바일에서는 숨기고 하단 탭바 사용 */
+  .top-nav { display: flex; gap: 4px; }
+  .nav-link { border: 0; background: none; padding: 8px 14px; border-radius: 10px; font-size: 14px; font-weight: 600; color: var(--muted); cursor: pointer; }
+  .nav-link:hover { background: #f1f5f9; color: var(--text); }
+  .nav-link.active { background: var(--primary-weak); color: var(--primary); }
+
+  /* ==========================================================================
+     3. 본문 / 탭
+     ========================================================================== */
+  main { max-width: 1040px; margin: 0 auto; padding: 24px 20px 40px; }
+  .tab { display: none; } .tab.active { display: block; animation: fade .25s ease; }
+  @keyframes fade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+  .page-head { margin: 8px 0 20px; }
+  .page-head h2 { margin: 0; font-size: 26px; font-weight: 800; letter-spacing: -.03em; }
+  .page-head p { margin: 6px 0 0; color: var(--muted); font-size: 14px; }
+
+  /* 히어로 (질문하기 탭 맨 위) */
+  .hero { position: relative; overflow: hidden; border-radius: 24px; padding: 40px 32px; margin-bottom: 24px;
+          background: radial-gradient(120% 140% at 100% 0%, #dbe4ff 0%, transparent 55%), linear-gradient(180deg, #ffffff, #f3f6ff); border: 1px solid var(--line); }
+  .eyebrow { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: var(--primary); background: #fff; border: 1px solid #dbe3ff; padding: 5px 10px; border-radius: 999px; }
+  .hero h2 { margin: 16px 0 10px; font-size: clamp(28px, 5vw, 44px); line-height: 1.2; font-weight: 800; letter-spacing: -.035em; }
+  .hero h2 em { font-style: normal; color: var(--primary); }
+  .hero p { margin: 0; max-width: 560px; color: var(--muted); font-size: 15px; line-height: 1.7; }
+  .hero-actions { display: flex; gap: 8px; margin-top: 22px; flex-wrap: wrap; }
+
+  /* 질문하기 탭 2단 배치 (PC) — 왼쪽: 질문·답변 / 오른쪽: 많이 묻는 질문·TIP */
+  .ask-layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 20px; align-items: start; }
+  .aside { position: sticky; top: 84px; display: flex; flex-direction: column; gap: 14px; }
+
+  /* ==========================================================================
+     4. 공통 컴포넌트
+     ========================================================================== */
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; margin-bottom: 14px; box-shadow: var(--shadow); }
+  .aside .card { margin-bottom: 0; }
+  .card-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 12px; font-size: 15px; font-weight: 700; }
+  .card-title small { font-size: 12px; font-weight: 500; color: var(--muted); }
+
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; background: var(--primary); color: #fff; border: 1px solid var(--primary); border-radius: 12px; padding: 0 18px; min-height: 44px; font-weight: 700; font-size: 14px; cursor: pointer; transition: background .15s, transform .05s; }
+  .btn:hover { background: var(--primary-dark); }
+  .btn:active { transform: translateY(1px); }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .btn.outline { background: #fff; color: var(--text); border-color: var(--line); }
+  .btn.outline:hover { background: #f8fafc; }
+  .btn.ghost { background: #fff; color: var(--text); border: 1px solid var(--line); min-height: 34px; padding: 0 12px; font-weight: 600; font-size: 13px; border-radius: 10px; }
+  .btn.ghost:hover { background: #f8fafc; }
+
+  /* 자료 범위 선택 — 세그먼트(분절) 버튼 */
+  .scopes { display: inline-flex; background: #f1f5f9; padding: 4px; border-radius: 12px; gap: 2px; margin-bottom: 12px; flex-wrap: wrap; }
+  .chip { border: 0; background: none; border-radius: 9px; padding: 7px 14px; font-size: 13px; font-weight: 600; color: var(--muted); cursor: pointer; }
+  .chip.active { background: #fff; color: var(--primary); box-shadow: 0 1px 3px rgba(15,23,42,.1); }
+
+  /* 질문 입력 */
+  .ask { display: flex; gap: 8px; align-items: stretch; }
+  .ask textarea { flex: 1; resize: none; min-height: 52px; height: 52px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; font: inherit; font-size: 15px; background: #fbfcfe; transition: border-color .15s, box-shadow .15s; }
+  .ask textarea:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 4px var(--primary-weak); background: #fff; }
+  .ask .btn { min-height: 52px; }
+  .counter { font-size: 11px; color: var(--muted); text-align: right; margin-top: 6px; }
+
+  /* 많이 묻는 질문 목록 */
+  .faq { list-style: none; margin: 0; padding: 0; }
+  .faq button { width: 100%; display: flex; align-items: center; gap: 10px; text-align: left; background: none; border: 0; border-top: 1px solid var(--line); padding: 12px 2px; cursor: pointer; font-size: 14px; color: var(--text); }
+  .faq li:first-child button { border-top: 0; }
+  .faq button:hover span.q { color: var(--primary); }
+  .faq .q { flex: 1; }
+  .faq .arrow { color: #cbd5e1; transition: transform .15s, color .15s; }
+  .faq button:hover .arrow { color: var(--primary); transform: translateX(2px); }
+  .tag { font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 6px; background: var(--primary-weak); color: var(--primary); white-space: nowrap; }
+  .tag.amber { background: var(--accent-weak); color: var(--warn); }
+  .tag.green { background: #e9f8ee; color: var(--ok); }
+
+  /* TIP 상자 */
+  .tip { background: var(--accent-weak); border: 1px solid #fde3b0; border-radius: var(--radius); padding: 16px 18px; }
+  .tip b { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--warn); letter-spacing: .04em; }
+  .tip h3 { margin: 6px 0 4px; font-size: 15px; font-weight: 700; }
+  .tip p { margin: 0; font-size: 13px; color: #78530f; line-height: 1.6; }
+
+  .disclaimer { font-size: 12px; color: var(--muted); line-height: 1.6; padding: 0 4px; }
+
+  /* ==========================================================================
+     5. 채팅: 내 질문 / 답변 / 근거 카드 / 피드백
+     ========================================================================== */
+  .empty { text-align: center; color: var(--muted); font-size: 14px; padding: 32px 16px; border: 1.5px dashed var(--line); border-radius: var(--radius); background: #fff; }
+  .empty svg { color: #cbd5e1; margin-bottom: 8px; }
+  .msg-q { text-align: right; margin: 18px 0 8px; }
+  .msg-q span { display: inline-block; background: var(--primary); color: #fff; padding: 10px 14px; border-radius: 16px 16px 4px 16px; max-width: 85%; text-align: left; line-height: 1.5; font-size: 14px; }
+  .answer { line-height: 1.75; font-size: 15px; white-space: pre-wrap; }
+  .answer.notfound { color: var(--warn); background: var(--accent-weak); border-radius: 10px; padding: 10px 12px; }
+  .source { display: block; border: 1px solid var(--line); border-left: 3px solid var(--primary); background: #fafbff; border-radius: 10px; padding: 10px 12px; margin-top: 10px; font-size: 13px; cursor: pointer; transition: background .15s, border-color .15s; }
+  .source:hover { background: var(--primary-weak); border-color: #c7d2fe; border-left-color: var(--primary); }
+  .source b { display: block; margin-bottom: 3px; color: var(--primary); }
+  .source small { color: var(--muted); line-height: 1.5; }
+  .meta { font-size: 11px; color: var(--muted); margin-top: 10px; }
+  .fb { display: flex; gap: 6px; margin-top: 10px; align-items: center; flex-wrap: wrap; padding-top: 10px; border-top: 1px solid var(--line); }
+  .fb input { flex: 1; min-width: 160px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; font: inherit; font-size: 13px; }
+  .fb .done { font-size: 13px; color: var(--ok); font-weight: 600; }
+  .notice { font-size: 13px; color: var(--muted); }
+  .error { color: var(--bad); font-size: 13px; }
+  .card.error { border-color: #fecaca; background: #fef2f2; }
+
+  /* ==========================================================================
+     6. 내 자료 탭
+     ========================================================================== */
+  .docs-layout { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; align-items: start; }
+  .progress { height: 8px; background: #eef1f6; border-radius: 999px; overflow: hidden; margin: 8px 0 4px; }
+  .progress > span { display: block; height: 100%; width: 0; background: var(--primary); border-radius: 999px; transition: width .4s ease; }
+  .drop { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; border: 1.5px dashed #c7d2fe; background: #fafbff; border-radius: 14px; padding: 24px 16px; cursor: pointer; transition: background .15s, border-color .15s; margin: 12px 0; }
+  .drop:hover, .drop.over { background: var(--primary-weak); border-color: var(--primary); }
+  .drop svg { color: var(--primary); }
+  .drop strong { font-size: 14px; }
+  .drop span { font-size: 12px; color: var(--muted); }
+  .drop input { display: none; }
+  .doc { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+  .doc:last-child { border-bottom: 0; }
+  .doc-name { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .doc-icon { width: 34px; height: 34px; border-radius: 9px; background: #fef2f2; color: #dc2626; display: grid; place-items: center; font-size: 10px; font-weight: 800; flex-shrink: 0; }
+  .doc-name .fname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; font-weight: 600; }
+  .badge { font-size: 11px; padding: 2px 7px; border-radius: 6px; background: #f1f5f9; color: var(--muted); margin-right: 4px; }
+  .badge.school { background: var(--primary-weak); color: var(--primary); }
+
+  /* ==========================================================================
+     7. 대시보드 탭
+     ========================================================================== */
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .kpi { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; box-shadow: var(--shadow); }
+  .kpi .label { font-size: 12px; color: var(--muted); font-weight: 600; }
+  .kpi .value { font-size: 28px; font-weight: 800; margin-top: 6px; letter-spacing: -.02em; }
+  .kpi .state { display: inline-block; font-size: 12px; font-weight: 700; margin-top: 6px; padding: 2px 8px; border-radius: 6px; background: #f1f5f9; color: var(--muted); }
+  .state.ok { color: var(--ok); background: #e9f8ee; } .state.warn { color: var(--warn); background: var(--accent-weak); } .state.bad { color: var(--bad); background: #fdecec; }
+  .stats-row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 14px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 10px 6px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; }
+
+  /* ==========================================================================
+     8. 푸터 / 모바일 하단 탭바 / 스피너
+     ========================================================================== */
+  footer { border-top: 1px solid var(--line); background: #fff; }
+  .footer-inner { max-width: 1040px; margin: 0 auto; padding: 28px 20px 32px; display: flex; justify-content: space-between; gap: 24px; flex-wrap: wrap; }
+  .footer-inner p { margin: 6px 0 0; font-size: 12px; color: var(--muted); max-width: 420px; line-height: 1.6; }
+  .foot-links { display: flex; flex-direction: column; gap: 6px; }
+  .foot-links button { background: none; border: 0; padding: 0; text-align: left; font-size: 13px; color: var(--muted); cursor: pointer; }
+  .foot-links button:hover { color: var(--primary); }
+
+  .bottom-nav { display: none; }
+
+  .spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--primary-weak); border-top-color: var(--primary); border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -2px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ---------- 태블릿·모바일 ---------- */
+  @media (max-width: 860px) {
+    .ask-layout, .docs-layout, .stats-row { grid-template-columns: 1fr; }
+    .aside { position: static; }
+    .grid { grid-template-columns: repeat(2, 1fr); }
+  }
+  @media (max-width: 640px) {
+    .top-nav { display: none; }
+    main { padding: 16px 14px 96px; }
+    .hero { padding: 28px 20px; border-radius: 20px; }
+    .hero-actions .btn { flex: 1; }
+    footer { padding-bottom: 72px; }
+    .bottom-nav { display: flex; position: fixed; bottom: 0; left: 0; right: 0; z-index: 10; background: rgba(255,255,255,.95); backdrop-filter: blur(10px); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
+    .bottom-nav button { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 9px 0 10px; border: 0; background: none; font-size: 11px; font-weight: 600; color: var(--muted); cursor: pointer; }
+    .bottom-nav button.active { color: var(--primary); }
+  }
+</style>
+</head>
+<body>
+
+<!-- ============================================================================
+     헤더 — 로고 + 서비스명 + PC 메뉴
+     ============================================================================ -->
+<header>
+  <div class="header-inner">
+    <button class="brand" data-tab="ask" aria-label="홈으로">
+      <span class="logo">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5V5a2 2 0 0 1 2-2h12v16H6a2 2 0 0 0-2 2.5Z"/><path d="M9 8h5M9 12h4"/></svg>
+      </span>
+      <span><strong>근거형 문서 질의응답</strong><small>학교 자료 · 내 PDF 기반 도우미</small></span>
+    </button>
+    <nav class="top-nav" aria-label="주 메뉴">
+      <button class="nav-link active" data-tab="ask">질문하기</button>
+      <button class="nav-link" data-tab="docs">내 자료</button>
+      <button class="nav-link" data-tab="stats">대시보드</button>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <!-- ==========================================================================
+       탭 1: 질문하기
+       ========================================================================== -->
+  <section id="tab-ask" class="tab active">
+    <!-- 히어로 -->
+    <div class="hero">
+      <span class="eyebrow">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+        근거 쪽 번호까지 함께 보여 드려요
+      </span>
+      <h2>헷갈리는 학사 정보,<br><em>자료에서 바로</em> 찾기.</h2>
+      <p>수강 정정, 휴학, 장학금처럼 자주 묻는 내용을 학교 자료와 내가 올린 PDF 안에서만 찾아 답합니다. 근거 카드를 누르면 원문의 해당 쪽이 열려요.</p>
+      <div class="hero-actions">
+        <button class="btn" id="hero-ask">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          질문 시작하기
+        </button>
+        <button class="btn outline" data-tab="docs">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/></svg>
+          내 PDF 올리기
+        </button>
+      </div>
+    </div>
+
+    <div class="ask-layout">
+      <!-- 왼쪽: 질문 입력 + 답변 목록 -->
+      <div>
+        <div class="card">
+          <div class="card-title">무엇이 궁금한가요? <small>Enter 전송 · Shift+Enter 줄바꿈</small></div>
+          <!-- 자료 범위 선택. data-scope 값이 그대로 서버의 scope 파라미터로 전송됨 -->
+          <div class="scopes" role="radiogroup" aria-label="자료 범위">
+            <button class="chip active" data-scope="all">전체</button>
+            <button class="chip" data-scope="school">학교 자료</button>
+            <button class="chip" data-scope="mine">내 자료</button>
+          </div>
+          <form class="ask" id="ask-form">
+            <textarea id="question" maxlength="300" placeholder="예) 휴학 신청은 언제까지 해야 해?" aria-label="질문"></textarea>
+            <button class="btn" id="ask-btn" type="submit">질문</button>
+          </form>
+          <div class="counter"><span id="q-count">0</span>/300</div>
+        </div>
+
+        <!-- 질문·답변이 쌓이는 곳 (최신이 맨 위). 비어 있으면 안내 상자 표시 -->
+        <div id="chat">
+          <div class="empty" id="chat-empty">
+            <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <div>아직 질문이 없어요. 오른쪽(모바일은 아래) 자주 묻는 질문을 눌러 시작해 보세요.</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 오른쪽: 많이 묻는 질문 + TIP + 안내 -->
+      <aside class="aside">
+        <div class="card">
+          <div class="card-title">많이 묻는 질문 <small>누르면 바로 질문</small></div>
+          <!-- data-q 의 문장이 입력창에 들어가고 바로 전송됨. 같은 형식으로 추가 가능 -->
+          <ul class="faq">
+            <li><button data-q="수강 정정 기간 언제야?"><span class="tag">수강</span><span class="q">수강 정정 기간</span><span class="arrow">›</span></button></li>
+            <li><button data-q="휴학하려면 뭐 해야 돼?"><span class="tag amber">학적</span><span class="q">휴학 신청 방법</span><span class="arrow">›</span></button></li>
+            <li><button data-q="성적우수장학금 받으려면 평점 몇 이상이야?"><span class="tag green">장학</span><span class="q">성적우수장학금 조건</span><span class="arrow">›</span></button></li>
+            <li><button data-q="최대 몇 학점까지 신청할 수 있어?"><span class="tag">수강</span><span class="q">최대 신청 학점</span><span class="arrow">›</span></button></li>
+          </ul>
+        </div>
+
+        <div class="tip">
+          <b>💡 TIP</b>
+          <h3>범위를 '내 자료'로 바꿔 보세요</h3>
+          <p>강의계획서나 공지 PDF를 올린 뒤 범위를 '내 자료'로 고르면, 그 파일 안에서만 찾아 더 정확하게 답해요.</p>
+        </div>
+
+        <p class="disclaimer">답변은 올라온 자료를 기준으로 만들어집니다. 등록금 납부, 신청 마감처럼 중요한 일정은 학교 공지에서 한 번 더 확인하세요.</p>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ==========================================================================
+       탭 2: 내 자료
+       ========================================================================== -->
+  <section id="tab-docs" class="tab">
+    <div class="page-head">
+      <h2>내 자료</h2>
+      <p>PDF를 올리면 텍스트를 추출해 색인하고, 질문할 때 근거로 사용합니다.</p>
+    </div>
+    <div class="docs-layout">
+      <div class="card">
+        <div class="card-title">PDF 올리기 <small id="quota-text">0 / 5개</small></div>
+        <!-- 업로드 한도 진행률 (내가 올린 자료 수 / 5) -->
+        <div class="progress" aria-hidden="true"><span id="quota-bar"></span></div>
+        <!-- 업로드 영역: 눌러서 선택하거나 파일을 끌어다 놓기 -->
+        <label class="drop" id="drop">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/></svg>
+          <strong id="drop-label">PDF 파일을 선택하거나 여기로 끌어오세요</strong>
+          <span>텍스트가 있는 PDF · 30쪽 · 10MB 이하 · 최대 5개</span>
+          <input type="file" id="file" accept="application/pdf,.pdf">
+        </label>
+        <button class="btn" id="upload-btn" style="width:100%">올리기</button>
+        <p id="upload-status" class="notice"></p>
+        <p class="notice" style="margin-bottom:0">⚠️ 개인정보가 담긴 파일은 올리지 마세요.</p>
+      </div>
+      <div class="card">
+        <div class="card-title">자료 목록</div>
+        <div id="doc-list"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==========================================================================
+       탭 3: 대시보드
+       ========================================================================== -->
+  <section id="tab-stats" class="tab">
+    <div class="page-head">
+      <h2>대시보드</h2>
+      <p>질문 수, 응답 속도, 만족도 같은 서비스 품질 지표입니다.</p>
+    </div>
+    <div class="grid" id="kpis"></div>
+    <div class="stats-row">
+      <div class="card"><div class="card-title">프롬프트 버전별 비교</div><div id="by-version"></div></div>
+      <div class="card"><div class="card-title">최근 7일 질문 수</div><div id="daily"></div></div>
+    </div>
+    <p class="notice" id="updated"></p>
+  </section>
+</main>
+
+<!-- ============================================================================
+     푸터
+     ============================================================================ -->
+<footer>
+  <div class="footer-inner">
+    <div>
+      <strong>근거형 문서 질의응답</strong>
+      <p>학교 공식 서비스가 아닙니다. 답변은 올라온 자료 안에서만 만들어지며, 자료에 없는 내용은 '찾지 못함'으로 안내합니다.</p>
+    </div>
+    <div class="foot-links">
+      <button data-tab="ask">질문하기</button>
+      <button data-tab="docs">내 자료</button>
+      <button data-tab="stats">대시보드</button>
+    </div>
+  </div>
+</footer>
+
+<!-- ============================================================================
+     모바일 하단 탭바 (640px 이하에서만 보임)
+     ============================================================================ -->
+<nav class="bottom-nav" aria-label="하단 메뉴">
+  <button class="active" data-tab="ask">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+    질문하기
+  </button>
+  <button data-tab="docs">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>
+    내 자료
+  </button>
+  <button data-tab="stats">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 15v2M12 10v7M17 6v11"/></svg>
+    대시보드
+  </button>
+</nav>
+
+<script>
+(() => {
+  "use strict";
+
+  // ==========================================================================
+  // 0. 익명 사용자 ID (인증이 아니라 '내 자료'를 구분하는 값)
+  // ==========================================================================
+  const USER_KEY = "rag_user_id";
+  let userId;
+  try {
+    userId = localStorage.getItem(USER_KEY);
+    if (!userId) { userId = crypto.randomUUID(); localStorage.setItem(USER_KEY, userId); }
+  } catch { userId = crypto.randomUUID(); }
+
+  const $ = (sel) => document.querySelector(sel);
+  let scope = "all";
+  const MAX_DOCS = 5;   // 서버의 내 자료 최대 개수와 맞춰 주세요 (진행률 막대용)
+
+  // ==========================================================================
+  // 1. 공통 도우미
+  // ==========================================================================
+  /** 서버 API 호출: X-User-Id 헤더 자동 첨부, 실패 시 서버 detail 메시지로 Error */
+  async function api(path, options = {}) {
+    const headers = { "X-User-Id": userId, ...(options.headers || {}) };
+    const res = await fetch(path, { ...options, headers });
+    if (!res.ok) {
+      let detail = `요청 실패 (HTTP ${res.status})`;
+      try { const body = await res.json(); if (typeof body.detail === "string") detail = body.detail; } catch {}
+      throw new Error(detail);
+    }
+    return res.status === 204 ? null : res;
+  }
+
+  /** HTML 요소 생성 도우미 (innerHTML 을 쓰지 않아 XSS 를 막음) */
+  function el(tag, attrs = {}, ...children) {
+    const node = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (k === "class") node.className = v; else if (k.startsWith("on")) node.addEventListener(k.slice(2), v); else node.setAttribute(k, v);
+    }
+    for (const child of children) node.append(child instanceof Node ? child : document.createTextNode(String(child)));
+    return node;
+  }
+
+  // ==========================================================================
+  // 2. 탭 전환 — [data-tab] 이 붙은 모든 버튼(헤더·하단 탭바·푸터·히어로)이 같은 동작
+  // ==========================================================================
+  function showTab(name) {
+    document.querySelectorAll(".nav-link, .bottom-nav button").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
+    document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.id === `tab-${name}`));
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    if (name === "docs") loadDocs();
+    if (name === "stats") loadStats();
+  }
+  document.querySelectorAll("[data-tab]").forEach((btn) => btn.addEventListener("click", () => showTab(btn.dataset.tab)));
+
+  // 자료 범위 칩
+  document.querySelectorAll("[data-scope]").forEach((chip) => chip.addEventListener("click", () => {
+    scope = chip.dataset.scope;
+    document.querySelectorAll("[data-scope]").forEach((c) => c.classList.toggle("active", c === chip));
+  }));
+
+  // ==========================================================================
+  // 3. 질문하기
+  // ==========================================================================
+  const q = $("#question");
+  q.addEventListener("input", () => { $("#q-count").textContent = q.value.length; });
+  q.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("#ask-form").requestSubmit(); }   // isComposing: 한글 조합 중 Enter 중복 전송 방지
+  });
+  document.querySelectorAll("[data-q]").forEach((b) => b.addEventListener("click", () => {
+    q.value = b.dataset.q;
+    $("#ask-form").requestSubmit();
+    q.scrollIntoView({ behavior: "smooth", block: "center" });
+  }));
+
+  // 히어로의 '질문 시작하기' → 입력창으로 이동 후 포커스
+  $("#hero-ask").addEventListener("click", () => { q.scrollIntoView({ behavior: "smooth", block: "center" }); q.focus({ preventScroll: true }); });
+
+  $("#ask-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const question = q.value.trim();
+    if (!question) { q.focus(); return; }
+    const btn = $("#ask-btn");
+    btn.disabled = true;
+    const chat = $("#chat");
+    $("#chat-empty")?.remove();   // 첫 질문이면 빈 상태 안내 제거
+    const bubble = el("div", { class: "msg-q" }, el("span", {}, question));
+    const card = el("div", { class: "card" }, el("span", { class: "spinner" }), " 자료에서 찾는 중…");
+    chat.prepend(bubble, card);
+    try {
+      const res = await api("/api/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question, scope }) });
+      renderAnswer(card, await res.json());
+      q.value = ""; $("#q-count").textContent = "0";
+    } catch (err) {
+      card.replaceChildren(el("p", { class: "error" }, err.message));
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  /** 답변 카드: 본문 → 근거 카드들 → 응답 시간·프롬프트 버전 → 피드백 */
+  function renderAnswer(card, data) {
+    card.replaceChildren(el("div", { class: `answer${data.found ? "" : " notfound"}` }, data.answer));
+    for (const s of data.sources) {
+      card.append(el("div", { class: "source", title: "원문 열기", role: "button", tabindex: "0", onclick: () => openSource(s), onkeydown: (e) => { if (e.key === "Enter") openSource(s); } },
+        el("b", {}, `📄 ${s.file} · ${s.page}쪽`), el("small", {}, s.excerpt)));
+    }
+    card.append(el("div", { class: "meta" }, `${(data.latency_ms / 1000).toFixed(2)}초 · 프롬프트 ${data.prompt_version}`));
+    card.append(feedbackBar(data.log_id));
+  }
+
+  /** 피드백 줄: 👍 바로 전송 / 👎 의견 입력 후 전송 */
+  function feedbackBar(logId) {
+    const bar = el("div", { class: "fb" });
+    const send = async (rating, comment = null) => {
+      try {
+        await api("/api/feedback", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ log_id: logId, rating, comment }) });
+        bar.replaceChildren(el("span", { class: "done" }, "✓ 의견 감사합니다."));
+      } catch (err) { bar.append(el("span", { class: "error" }, err.message)); }
+    };
+    const up = el("button", { class: "btn ghost", onclick: () => send(1) }, "👍 도움이 됨");
+    const down = el("button", { class: "btn ghost", onclick: () => {
+      const input = el("input", { maxlength: "500", placeholder: "아쉬운 점을 알려 주세요 (선택)" });
+      bar.replaceChildren(input, el("button", { class: "btn ghost", onclick: () => send(-1, input.value) }, "보내기"));
+      input.focus();
+    } }, "👎 아쉬움");
+    bar.append(el("span", { class: "notice", style: "margin-right:4px" }, "답변이 도움이 됐나요?"), up, down);
+    return bar;
+  }
+
+  /** 근거 카드 클릭 → 원문 PDF 해당 쪽 열기 (팝업 차단을 피하려고 빈 창을 먼저 연다) */
+  async function openSource(s) {
+    const win = window.open("", "_blank");
+    try {
+      const res = await api(`/api/documents/${s.document_id}/file`);
+      const url = URL.createObjectURL(await res.blob());
+      if (win) win.location.href = `${url}#page=${s.page}`;
+    } catch (err) {
+      if (win) win.close();
+      alertInline(err.message);
+    }
+  }
+
+  /** alert 대신 화면 위쪽에 4초간 오류 카드 표시 */
+  function alertInline(text) {
+    const target = document.querySelector(".tab.active .card") || $("#chat");
+    const card = el("div", { class: "card error" }, text);
+    target.before(card);
+    setTimeout(() => card.remove(), 4000);
+  }
+
+  // ==========================================================================
+  // 4. 내 자료 (목록 / 삭제 / 업로드)
+  // ==========================================================================
+  async function loadDocs() {
+    const list = $("#doc-list");
+    list.replaceChildren(el("span", { class: "spinner" }));
+    try {
+      const docs = await (await api("/api/documents")).json();
+      list.replaceChildren(...(docs.length ? docs.map(docRow) : [el("p", { class: "notice" }, "아직 자료가 없습니다.")]));
+      // 업로드 한도 진행률 갱신 (서버 응답에서 내 자료는 scope === "user")
+      const mine = docs.filter((d) => d.scope === "user").length;
+      $("#quota-text").textContent = `${mine} / ${MAX_DOCS}개`;
+      $("#quota-bar").style.width = `${Math.min(100, (mine / MAX_DOCS) * 100)}%`;
+    } catch (err) { list.replaceChildren(el("p", { class: "error" }, err.message)); }
+  }
+
+  /** 자료 한 줄: PDF 아이콘 + 파일명 + 배지, 내 자료에만 삭제 버튼 */
+  function docRow(d) {
+    const isSchool = d.scope === "school";
+    const label = el("div", { class: "doc-name" },
+      el("span", { class: "doc-icon" }, "PDF"),
+      el("div", { style: "min-width:0" },
+        el("span", { class: "fname", title: d.filename }, d.filename),
+        el("span", { class: `badge${isSchool ? " school" : ""}` }, isSchool ? "학교 자료" : "내 자료"),
+        el("span", { class: "badge" }, `${d.pages}쪽`)));
+    const row = el("div", { class: "doc" }, label);
+    if (d.scope === "user") {
+      row.append(el("button", { class: "btn ghost", onclick: async (e) => {
+        e.currentTarget.disabled = true;
+        const b = e.currentTarget;
+        try { await api(`/api/documents/${d.id}`, { method: "DELETE" }); loadDocs(); }
+        catch (err) { b.disabled = false; alertInline(err.message); }
+      } }, "삭제"));
+    }
+    return row;
+  }
+
+  // 파일 선택 시 업로드 영역에 파일명 표시
+  const fileInput = $("#file"), drop = $("#drop");
+  const showPicked = () => { $("#drop-label").textContent = fileInput.files[0] ? `📄 ${fileInput.files[0].name}` : "PDF 파일을 선택하거나 여기로 끌어오세요"; };
+  fileInput.addEventListener("change", showPicked);
+  // 끌어다 놓기
+  ["dragenter", "dragover"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add("over"); }));
+  ["dragleave", "drop"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
+  drop.addEventListener("drop", (e) => { if (e.dataTransfer.files.length) { fileInput.files = e.dataTransfer.files; showPicked(); } });
+
+  $("#upload-btn").addEventListener("click", async () => {
+    const file = fileInput.files[0];
+    const status = $("#upload-status");
+    if (!file) { status.textContent = "PDF 파일을 선택해 주세요."; return; }
+    if (file.size > 10 * 1024 * 1024) { status.textContent = "파일은 10MB 이하만 올릴 수 있습니다."; return; }
+    const btn = $("#upload-btn");
+    btn.disabled = true;
+    status.replaceChildren(el("span", { class: "spinner" }), " 텍스트를 추출하고 색인하는 중…");
+    const form = new FormData();
+    form.append("file", file);
+    try {
+      const doc = await (await api("/api/documents", { method: "POST", body: form })).json();
+      status.textContent = `✓ 완료: ${doc.filename} (${doc.pages}쪽). 이제 '내 자료' 범위로 질문할 수 있습니다.`;
+      fileInput.value = ""; showPicked();
+      loadDocs();
+    } catch (err) {
+      status.replaceChildren(el("span", { class: "error" }, err.message));
+    } finally { btn.disabled = false; }
+  });
+
+  // ==========================================================================
+  // 5. 대시보드
+  // ==========================================================================
+  const pct = (v) => (v === null || v === undefined ? "-" : `${Math.round(v * 100)}%`);
+
+  /** 상태 판정 → [CSS 클래스, 글자]. 색과 글자를 함께 보여 줌 */
+  function level(value, okIf, warnIf) {
+    if (value === null || value === undefined) return ["state", "표본 없음"];
+    if (okIf(value)) return ["state ok", "정상"];
+    if (warnIf(value)) return ["state warn", "주의"];
+    return ["state bad", "위험"];
+  }
+
+  function kpi(label, value, [cls, text]) {
+    return el("div", { class: "kpi" }, el("div", { class: "label" }, label), el("div", { class: "value" }, value), el("div", { class: cls }, text));
+  }
+
+  /**
+   * [KPI 판정 기준]   정상 / 주의 / 위험
+   *   평균 응답 시간   ≤5초 / ≤10초 / 그 외
+   *   도움이 됨 비율   ≥70% / ≥50% / 그 외
+   *   '찾지 못함' 비율 ≤30% / ≤50% / 그 외
+   *   오류율          ≤1% / ≤5% / 그 외
+   *   p95 응답 시간    ≤8초 / ≤15초 / 그 외
+   */
+  async function loadStats() {
+    $("#kpis").replaceChildren(el("span", { class: "spinner" }));
+    try {
+      const s = await (await api("/api/stats")).json();
+
+      $("#kpis").replaceChildren(
+        kpi("전체 질문 수", s.questions, ["state", `피드백 ${s.feedback_count}건`]),
+        kpi("평균 응답 시간", `${(s.avg_latency_ms / 1000).toFixed(2)}초`, level(s.avg_latency_ms, (v) => v <= 5000, (v) => v <= 10000)),
+        kpi("도움이 됨 비율", pct(s.helpful_rate), level(s.helpful_rate, (v) => v >= 0.7, (v) => v >= 0.5)),
+        kpi("'찾지 못함' 비율", pct(s.not_found_rate), level(s.not_found_rate, (v) => v <= 0.3, (v) => v <= 0.5)),
+        kpi("오류율", pct(s.error_rate), level(s.error_rate, (v) => v <= 0.01, (v) => v <= 0.05)),
+        kpi("최대 수준 응답 시간(p95)", `${(s.p95_latency_ms / 1000).toFixed(2)}초`, level(s.p95_latency_ms, (v) => v <= 8000, (v) => v <= 15000)),
+      );
+
+      const rows = s.by_prompt_version.map((v) => el("tr", {}, el("td", {}, v.prompt_version), el("td", {}, v.questions), el("td", {}, pct(v.found_rate)), el("td", {}, `${(v.avg_latency_ms / 1000).toFixed(2)}초`)));
+      $("#by-version").replaceChildren(rows.length
+        ? el("table", {}, el("tr", {}, el("th", {}, "버전"), el("th", {}, "질문"), el("th", {}, "답변 성공"), el("th", {}, "평균 응답")), ...rows)
+        : el("p", { class: "notice" }, "아직 기록이 없습니다."));
+
+      // 최근 7일 막대 그래프 (라이브러리 없이 span 두 겹)
+      const max = Math.max(1, ...s.daily.map((d) => d.questions));
+      $("#daily").replaceChildren(...(s.daily.length ? s.daily.map((d) => el("div", { class: "doc" }, el("span", { style: "font-size:12px;color:var(--muted);min-width:78px" }, d.date),
+        el("span", { style: `flex:1;height:10px;background:#eef1f6;border-radius:999px;position:relative` },
+          el("span", { style: `position:absolute;left:0;top:0;bottom:0;width:${(d.questions / max) * 100}%;background:var(--primary);border-radius:999px` })),
+        el("b", { style: "min-width:24px;text-align:right" }, d.questions))) : [el("p", { class: "notice" }, "아직 기록이 없습니다.")]));
+
+      $("#updated").textContent = `마지막 갱신: ${new Date(s.updated_at).toLocaleString("ko-KR")} · 표본이 적을 때는 비율을 조심해서 해석하세요.`;
+    } catch (err) { $("#kpis").replaceChildren(el("p", { class: "error" }, err.message)); }
+  }
+})();
+</script>
+</body>
+</html>
