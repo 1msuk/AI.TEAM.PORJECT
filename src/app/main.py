@@ -1,0 +1,131 @@
+"""FastAPI 서버.
+
+실행:  uvicorn app.main:app --app-dir src --reload
+화면:  http://localhost:8000
+
+사용자 구분: 로컬 MVP는 브라우저가 만든 익명 ID(UUID)를 X-User-Id 헤더로 보낸다.
+이것은 인증이 아니라 '자료 구분용' 값이다. 배포 단계에서는 Supabase 익명 로그인의
+auth.uid()와 RLS로 바꾼다 (supabase/schema.sql 참고).
+"""
+
+from __future__ import annotations
+
+import logging
+import uuid
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import Depends, FastAPI, File, Header, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from .config import ROOT_DIR, Settings, load_settings
+from .llm import build_generator
+from .retriever import BM25Index
+from .service import NotFoundError, QAService, UserInputError
+from .store import Store
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+WEB_DIR = ROOT_DIR / "src" / "web"
+
+
+class AskIn(BaseModel):
+    question: str = Field(..., max_length=2000)
+    scope: str = "all"
+
+
+class FeedbackIn(BaseModel):
+    log_id: int
+    rating: int
+    comment: str | None = Field(default=None, max_length=2000)
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings or load_settings()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        store = Store(settings.db_path)
+        service = QAService(settings, store, BM25Index(), build_generator(settings))
+        if settings.school_data_dir and settings.school_data_dir.is_dir():
+            added = service.ingest_school_dir(settings.school_data_dir)
+            logging.getLogger("app").info("학교 자료 %d개 새로 적재, 전체 조각 %d개", len(added), len(service.index))
+        else:
+            service.reindex()
+        app.state.service = service
+        yield
+        store.close()
+
+    app = FastAPI(title="근거형 문서 질의응답", lifespan=lifespan)
+
+    def service_dep(request: Request) -> QAService:
+        return request.app.state.service
+
+    def user_dep(x_user_id: str | None = Header(default=None)) -> str:
+        try:
+            return str(uuid.UUID(x_user_id or ""))
+        except ValueError:
+            raise HTTPException(400, "X-User-Id 헤더에 올바른 사용자 ID(UUID)가 필요합니다.") from None
+
+    @app.exception_handler(UserInputError)
+    async def _input_error(_: Request, exc: UserInputError):
+        return JSONResponse({"detail": str(exc)}, status_code=400)
+
+    @app.exception_handler(NotFoundError)
+    async def _not_found(_: Request, exc: NotFoundError):
+        return JSONResponse({"detail": str(exc)}, status_code=404)
+
+    @app.get("/api/health")
+    def health(svc: QAService = Depends(service_dep)):
+        return {"status": "ok", "chunks": len(svc.index), "generator": svc.generator.name,
+                "prompt_version": svc.settings.prompt_version, "verify_answers": svc.settings.verify_answers}
+
+    @app.post("/api/ask")
+    def ask(body: AskIn, user: str = Depends(user_dep), svc: QAService = Depends(service_dep)):
+        return svc.ask(user, body.question, body.scope)
+
+    @app.post("/api/feedback", status_code=204)
+    def feedback(body: FeedbackIn, user: str = Depends(user_dep), svc: QAService = Depends(service_dep)):
+        svc.feedback(user, body.log_id, body.rating, body.comment)
+
+    @app.get("/api/documents")
+    def list_documents(user: str = Depends(user_dep), svc: QAService = Depends(service_dep)):
+        return [
+            {"id": d.id, "filename": d.filename, "pages": d.pages, "scope": d.scope, "created_at": d.created_at}
+            for d in svc.store.list_documents(user)
+        ]
+
+    @app.post("/api/documents", status_code=201)
+    async def upload(file: UploadFile = File(...), user: str = Depends(user_dep),
+                     svc: QAService = Depends(service_dep)):
+        # 제한보다 1바이트 더 읽어 초과 여부만 확인한다 (큰 파일을 메모리에 다 올리지 않음).
+        data = await file.read(svc.settings.max_upload_bytes + 1)
+        doc = svc.upload(user, file.filename or "upload.pdf", data)
+        return {"id": doc.id, "filename": doc.filename, "pages": doc.pages, "scope": doc.scope}
+
+    @app.delete("/api/documents/{doc_id}", status_code=204)
+    def delete_document(doc_id: str, user: str = Depends(user_dep), svc: QAService = Depends(service_dep)):
+        svc.delete(user, doc_id)
+
+    @app.get("/api/documents/{doc_id}/file")
+    def document_file(doc_id: str, user: str = Depends(user_dep), svc: QAService = Depends(service_dep)):
+        path, doc = svc.file_path(user, doc_id)
+        return FileResponse(path, media_type="application/pdf",
+                            headers={"Content-Disposition": "inline"}, filename=doc.filename)
+
+    @app.get("/api/stats")
+    def stats(svc: QAService = Depends(service_dep)):
+        return svc.store.stats()
+
+    if WEB_DIR.is_dir():
+        app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
+
+        @app.get("/", include_in_schema=False)
+        def index():
+            return FileResponse(Path(WEB_DIR) / "index.html")
+
+    return app
+
+
+app = create_app()

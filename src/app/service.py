@@ -1,0 +1,188 @@
+"""질의응답·업로드 핵심 로직. API 계층(main.py)과 평가 스크립트가 함께 쓴다."""
+
+from __future__ import annotations
+
+import hashlib
+import logging
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+from .config import Settings
+from .llm import GenerationError, Generator
+from .pdf_loader import PdfError, chunk_pages, extract_pages
+from .retriever import BM25Index, SearchHit
+from .store import SCHOOL_OWNER, DocumentRow, Store
+from .text import split_sentences, tokenize
+from .verifier import verify
+
+log = logging.getLogger("app.service")
+
+SCOPES = {"school", "mine", "all"}
+EXCERPT_CHARS = 160
+
+
+class UserInputError(ValueError):
+    """사용자가 고칠 수 있는 입력 오류 (HTTP 400)."""
+
+
+class NotFoundError(LookupError):
+    """없는 자료이거나 권한이 없는 자료 (HTTP 404). 존재 여부를 알려 주지 않기 위해 둘을 구분하지 않는다."""
+
+
+@dataclass
+class QAService:
+    settings: Settings
+    store: Store
+    index: BM25Index
+    generator: Generator
+
+    # ---------- 색인 ----------
+    def reindex(self) -> None:
+        self.index.rebuild(self.store.all_chunks())
+
+    def ingest_school_dir(self, directory: Path) -> list[str]:
+        """학교 기본 자료 폴더의 PDF를 적재한다. 같은 파일(해시)은 다시 넣지 않는다."""
+        added: list[str] = []
+        for path in sorted(directory.glob("*.pdf")):
+            try:
+                doc, created = self._add_pdf(SCHOOL_OWNER, "school", path.name, path.read_bytes(), reindex=False)
+            except PdfError as exc:
+                log.warning("학교 자료 적재 실패 %s: %s", path.name, exc)
+                continue
+            if created:
+                added.append(doc.filename)
+        self.reindex()
+        return added
+
+    # ---------- 업로드 ----------
+    def upload(self, owner_id: str, filename: str, data: bytes) -> DocumentRow:
+        if not filename.lower().endswith(".pdf"):
+            raise UserInputError("PDF 파일만 올릴 수 있습니다.")
+        if len(data) > self.settings.max_upload_bytes:
+            raise UserInputError(f"파일은 {self.settings.max_upload_mb}MB 이하만 올릴 수 있습니다.")
+        if self.store.count_user_documents(owner_id) >= self.settings.max_files_per_user:
+            raise UserInputError(f"내 자료는 최대 {self.settings.max_files_per_user}개까지 올릴 수 있습니다.")
+        try:
+            doc, _ = self._add_pdf(owner_id, "user", Path(filename).name, data, reindex=True)
+        except PdfError as exc:
+            raise UserInputError(str(exc)) from exc
+        return doc
+
+    def _add_pdf(self, owner_id: str, scope: str, filename: str, data: bytes, *, reindex: bool) -> tuple[DocumentRow, bool]:
+        sha = hashlib.sha256(data).hexdigest()
+        existing = self.store.find_document_by_hash(owner_id, sha)
+        if existing:
+            return existing, False
+        pages = extract_pages(data, self.settings.max_pages)
+        chunks = chunk_pages(pages, self.settings.chunk_chars)
+        doc = self.store.add_document(owner_id, scope, filename, len(pages), sha, chunks)
+        self.settings.upload_dir.mkdir(parents=True, exist_ok=True)
+        (self.settings.upload_dir / f"{doc.id}.pdf").write_bytes(data)
+        if reindex:
+            self.reindex()
+        return doc, True
+
+    def delete(self, owner_id: str, doc_id: str) -> None:
+        if not self.store.delete_document(doc_id, owner_id):
+            raise NotFoundError("자료를 찾을 수 없습니다.")
+        (self.settings.upload_dir / f"{doc_id}.pdf").unlink(missing_ok=True)
+        self.reindex()
+
+    def file_path(self, owner_id: str, doc_id: str) -> tuple[Path, DocumentRow]:
+        doc = self.store.get_document(doc_id)
+        if not doc or doc.owner_id not in {owner_id, SCHOOL_OWNER}:
+            raise NotFoundError("자료를 찾을 수 없습니다.")
+        path = self.settings.upload_dir / f"{doc.id}.pdf"
+        if not path.is_file():
+            raise NotFoundError("원본 파일이 없습니다.")
+        return path, doc
+
+    # ---------- 질문 ----------
+    def _allowed_documents(self, owner_id: str, scope: str) -> set[str]:
+        docs = self.store.list_documents(owner_id)
+        if scope == "school":
+            return {d.id for d in docs if d.scope == "school"}
+        if scope == "mine":
+            return {d.id for d in docs if d.scope == "user" and d.owner_id == owner_id}
+        return {d.id for d in docs}
+
+    def ask(self, owner_id: str, question: str, scope: str = "all") -> dict:
+        question = (question or "").strip()
+        if not question:
+            raise UserInputError("질문을 입력해 주세요.")
+        if len(question) > self.settings.max_question_chars:
+            raise UserInputError(f"질문은 {self.settings.max_question_chars}자 이내로 입력해 주세요.")
+        if scope not in SCOPES:
+            raise UserInputError("자료 범위는 school, mine, all 중 하나여야 합니다.")
+
+        started = time.perf_counter()
+        error: str | None = None
+        verified: bool | None = None
+        answer, found, sources = "", False, []
+
+        hits = self.index.search(question, self._allowed_documents(owner_id, scope), self.settings.top_k)
+        relevant = [h for h in hits if h.coverage >= self.settings.min_coverage]
+        if relevant:
+            try:
+                generated = self.generator.generate(question, relevant)
+                found = generated.found
+                if found:
+                    used = [relevant[i - 1] for i in generated.cited] or relevant[:1]
+                    answer = generated.text
+                    if self.settings.verify_answers:
+                        verified = verify(answer, [h.chunk.text for h in used]).passed
+                        found = verified
+                    if found:
+                        sources = [self._source(h, answer) for h in used]
+            except GenerationError as exc:
+                error = str(exc)
+                log.warning("답변 생성 실패: %s", exc)
+
+        if not found:
+            answer = (
+                "답변을 만드는 중 문제가 생겼습니다. 잠시 후 다시 시도해 주세요."
+                if error
+                else f"등록된 자료에서 관련 내용을 찾지 못했습니다. {self.settings.not_found_contact}"
+            )
+            sources = []
+
+        latency_ms = int((time.perf_counter() - started) * 1000)
+        log_id = self.store.add_log(
+            owner_id=owner_id, scope=scope, user_input=question, ai_output=answer, found=found,
+            sources=sources, latency_ms=latency_ms, prompt_version=self.settings.prompt_version,
+            generator=self.generator.name, verified=verified, error=error,
+        )
+        return {
+            "answer": answer,
+            "sources": sources,
+            "found": found,
+            "log_id": log_id,
+            "latency_ms": latency_ms,
+            "prompt_version": self.settings.prompt_version,
+        }
+
+    @staticmethod
+    def _source(hit: SearchHit, answer: str) -> dict:
+        return {"document_id": hit.chunk.document_id, "file": hit.chunk.filename,
+                "page": hit.chunk.page, "excerpt": best_excerpt(hit.chunk.text, answer)}
+
+    # ---------- 피드백 ----------
+    def feedback(self, owner_id: str, log_id: int, rating: int, comment: str | None) -> None:
+        if rating not in (1, -1):
+            raise UserInputError("rating은 1(도움이 됨) 또는 -1(아쉬움)이어야 합니다.")
+        if comment is not None and len(comment) > 500:
+            raise UserInputError("의견은 500자 이내로 입력해 주세요.")
+        if self.store.log_owner(log_id) != owner_id:
+            raise NotFoundError("답변 기록을 찾을 수 없습니다.")
+        self.store.upsert_feedback(log_id, owner_id, rating, (comment or "").strip() or None)
+
+
+def best_excerpt(chunk_text: str, answer: str, limit: int = EXCERPT_CHARS) -> str:
+    """근거 카드에 보여 줄 원문 일부: 답변과 가장 많이 겹치는 문장을 고른다."""
+    answer_tokens = set(tokenize(answer))
+    sentences = split_sentences(chunk_text)
+    if not sentences:
+        return chunk_text[:limit]
+    best = max(sentences, key=lambda s: len(set(tokenize(s)) & answer_tokens) / (len(set(tokenize(s))) or 1))
+    return best if len(best) <= limit else best[:limit].rstrip() + "…"

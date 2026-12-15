@@ -1,0 +1,5 @@
+url,publisher,title,note
+# 이 파일을 data/sources.csv 로 복사하고 아래 예시처럼 학교의 공개 PDF 주소를 적으세요.
+# 주소는 학교 홈페이지 > 대학소개 > 규정집, 학사안내 > 학사일정, 공지사항 > 학사공지 첨부파일에서 찾습니다.
+# https://www.example.ac.kr/regulations/school_rules.pdf,예시대학교,학칙,규정집 2026 개정본
+# https://www.example.ac.kr/notice/2027-1_course_registration.pdf,예시대학교,2027-1학기 수강신청 안내,학사공지

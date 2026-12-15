@@ -1,0 +1,86 @@
+"""환경변수 기반 설정.
+
+비밀 값(API 키 등)은 코드에 쓰지 않고 .env 또는 배포 플랫폼의 환경변수로만 받는다.
+"""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+
+try:  # .env 파일이 있으면 읽는다. 배포 환경에서는 플랫폼 환경변수를 쓴다.
+    from dotenv import load_dotenv
+
+    load_dotenv()
+except ImportError:  # python-dotenv가 없어도 동작해야 한다.
+    pass
+
+ROOT_DIR = Path(__file__).resolve().parents[2]
+
+
+def _env_bool(name: str, default: bool) -> bool:
+    value = os.getenv(name)
+    if value is None:
+        return default
+    return value.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _env_int(name: str, default: int) -> int:
+    value = os.getenv(name)
+    try:
+        return int(value) if value else default
+    except ValueError as exc:
+        raise ValueError(f"환경변수 {name}은 정수여야 합니다: {value!r}") from exc
+
+
+def _env_float(name: str, default: float) -> float:
+    value = os.getenv(name)
+    try:
+        return float(value) if value else default
+    except ValueError as exc:
+        raise ValueError(f"환경변수 {name}은 숫자여야 합니다: {value!r}") from exc
+
+
+@dataclass(frozen=True)
+class Settings:
+    """서비스 전체 설정. 테스트에서는 필요한 값만 바꿔 새로 만든다."""
+
+    db_path: Path = field(default_factory=lambda: Path(os.getenv("DB_PATH", ROOT_DIR / "var" / "app.db")))
+    upload_dir: Path = field(default_factory=lambda: Path(os.getenv("UPLOAD_DIR", ROOT_DIR / "var" / "uploads")))
+    school_data_dir: Path | None = field(
+        default_factory=lambda: Path(p) if (p := os.getenv("SCHOOL_DATA_DIR", str(ROOT_DIR / "data" / "sample_school"))) else None
+    )
+    prompts_dir: Path = field(default_factory=lambda: ROOT_DIR / "prompts")
+    prompt_version: str = field(default_factory=lambda: os.getenv("PROMPT_VERSION", "v1"))
+
+    # AI 호출 설정. LLM_PROVIDER=none 이면 키 없이 근거 문장 추출 방식으로 동작한다.
+    llm_provider: str = field(default_factory=lambda: os.getenv("LLM_PROVIDER", "none").lower())
+    anthropic_api_key: str | None = field(default_factory=lambda: os.getenv("ANTHROPIC_API_KEY") or None)
+    anthropic_model: str = field(default_factory=lambda: os.getenv("ANTHROPIC_MODEL", "claude-sonnet-5-5"))
+    llm_timeout_s: float = field(default_factory=lambda: _env_float("LLM_TIMEOUT_S", 20.0))
+
+    # 입력 제한 (교재 Day 3·7: 길이 제한은 화면과 서버 양쪽에서 확인)
+    max_question_chars: int = field(default_factory=lambda: _env_int("MAX_QUESTION_CHARS", 300))
+    max_upload_mb: int = field(default_factory=lambda: _env_int("MAX_UPLOAD_MB", 10))
+    max_pages: int = field(default_factory=lambda: _env_int("MAX_PAGES", 30))
+    max_files_per_user: int = field(default_factory=lambda: _env_int("MAX_FILES_PER_USER", 5))
+
+    # 검색 설정 (Day 10 실험에서 조정할 값)
+    chunk_chars: int = field(default_factory=lambda: _env_int("CHUNK_CHARS", 400))
+    top_k: int = field(default_factory=lambda: _env_int("TOP_K", 3))
+    min_coverage: float = field(default_factory=lambda: _env_float("MIN_COVERAGE", 0.45))
+
+    # Day 10 실험: 답변 검증 단계 켜기
+    verify_answers: bool = field(default_factory=lambda: _env_bool("VERIFY_ANSWERS", False))
+    not_found_contact: str = field(
+        default_factory=lambda: os.getenv("NOT_FOUND_CONTACT", "학사지원팀 등 담당 부서에 문의해 주세요.")
+    )
+
+    @property
+    def max_upload_bytes(self) -> int:
+        return self.max_upload_mb * 1024 * 1024
+
+
+def load_settings() -> Settings:
+    return Settings()

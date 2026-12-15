@@ -1,0 +1,102 @@
+"""한국어 검색용 텍스트 처리.
+
+형태소 분석기 없이도 조사·어미 변화에 강하도록 '어절 + 글자 2-gram'을 함께 토큰으로 쓴다.
+예: "수강신청은" -> ["수강신청은", "수강", "강신", "신청", "청은"]
+"""
+
+from __future__ import annotations
+
+import re
+
+_TOKEN_RE = re.compile(r"[0-9a-zA-Z가-힣]+")
+# "2027. 3. 4." 같은 날짜의 마침표에서 끊기지 않도록, 한국어 종결어미 뒤의 마침표와 줄바꿈에서만 나눈다.
+_SENTENCE_RE = re.compile(r"(?<=[다요죠음함임됨]\.)\s+|(?<=[!?])\s+|\n+")
+
+# 질문에만 자주 나오고 문서 내용과 무관한 말. 검색 범위(coverage) 계산에서 뺀다.
+QUESTION_STOPWORDS = {
+    "언제", "언제야", "언제예요", "언제인가요", "어떻게", "어떻게해", "뭐야", "뭐예요", "무엇", "무엇인가요",
+    "알려줘", "알려주세요", "있어", "있나요", "있어요", "해야", "해야돼", "해야해", "되나요", "돼", "돼요",
+    "인가요", "이야", "야", "요", "좀", "나", "저", "제가", "내가", "거", "것", "수", "몇", "얼마", "어디",
+    "할", "하나요", "하면", "하려면", "받으려면", "받을", "누가", "왜",
+}
+
+
+WRAP_MIN_CHARS = 30  # 이보다 긴 줄이 문장 끝 없이 끝나면 PDF 자동 줄바꿈으로 보고 다음 줄과 잇는다
+
+
+def normalize(text: str) -> str:
+    """PDF 줄바꿈·공백을 정리한다.
+
+    본문은 PDF가 폭에 맞춰 줄을 바꾸므로 이어 붙이고, 제목·표의 행처럼 짧은 줄은 그대로 둔다.
+    그래야 제목이 본문 문장에 섞이지 않고, 표의 각 행이 하나의 문장으로 검색된다.
+    """
+    text = text.replace(" ", " ")
+    lines = [re.sub(r"[ \t]{2,}", " ", ln).strip() for ln in text.splitlines()]
+    out: list[str] = []
+    for line in lines:
+        if not line:
+            continue
+        prev = out[-1] if out else ""
+        if prev and len(prev) >= WRAP_MIN_CHARS and not re.search(r"[.!?:)]$", prev):
+            out[-1] = f"{prev} {line}"
+        else:
+            out.append(line)
+    return "\n".join(out)
+
+
+def words(text: str) -> list[str]:
+    return _TOKEN_RE.findall(text.lower())
+
+
+# 흔한 조사·어미. 긴 것부터 확인해 한 번만 뗀다. ("휴학하려면" -> "휴학", "서류는" -> "서류")
+_SUFFIXES = sorted(
+    [
+        "하려면", "하면은", "하려고", "하는데", "해야돼", "해야해", "해야", "하나요", "하면", "할때", "하는", "하고", "해서",
+        "합니다", "입니다", "됩니다", "해요", "해",
+        "으로", "에서", "까지", "부터", "에게", "이랑", "이야", "인가", "이에요", "예요",
+        "려면", "은", "는", "이", "가", "을", "를", "에", "의", "도", "로", "와", "과", "만", "한", "야",
+    ],
+    key=len,
+    reverse=True,
+)
+QUESTION_STOPWORDS |= {"때", "할때", "뭘", "뭐", "어떤", "무슨"}
+
+
+def strip_suffix(word: str, rounds: int = 2) -> str:
+    """조사·어미를 최대 두 번 뗀다. ("언제까지야" -> "언제까지" -> "언제")"""
+    if word.isascii():
+        return word
+    for _ in range(rounds):
+        for suffix in _SUFFIXES:
+            if word.endswith(suffix) and len(word) - len(suffix) >= 2:
+                word = word[: -len(suffix)]
+                break
+        else:
+            break
+    return word
+
+
+def tokenize(text: str, drop_stopwords: bool = False) -> list[str]:
+    """어절(조사·어미 제거)과 글자 2-gram을 함께 만든다. 문서와 질문에 같은 규칙을 쓴다."""
+    tokens: list[str] = []
+    for raw in words(text):
+        if drop_stopwords and raw in QUESTION_STOPWORDS:
+            continue
+        word = strip_suffix(raw)
+        # 질문의 한 글자 말("해", "돼", "시")은 대부분 의미 없는 말이라 검색에서 뺀다.
+        if drop_stopwords and (word in QUESTION_STOPWORDS or (len(word) < 2 and not word.isdigit())):
+            continue
+        tokens.append(word)
+        if len(word) >= 3 and not word.isdigit():
+            tokens.extend(word[i : i + 2] for i in range(len(word) - 1))
+    return tokens
+
+
+def split_sentences(text: str) -> list[str]:
+    parts = [p.strip() for p in _SENTENCE_RE.split(text) if p and p.strip()]
+    return [p for p in parts if len(p) >= 2]
+
+
+def numbers_in(text: str) -> set[str]:
+    """날짜·학점처럼 틀리면 안 되는 숫자를 비교하기 위해 추출한다."""
+    return set(re.findall(r"\d+(?:\.\d+)?", text))

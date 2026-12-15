@@ -1,0 +1,25 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: 의존성 설치
+        run: pip install -r requirements.txt
+      - name: 키·.env 커밋 여부 검사
+        run: |
+          if git ls-files | grep -E '(^|/)\.env$'; then echo ".env 파일이 커밋되었습니다"; exit 1; fi
+          if git grep -nE 'sk-ant-[A-Za-z0-9_-]{20,}|service_role[^_]{0,5}[:=]\s*["'"'"']?ey' -- ':!*.md' ':!.github/*'; then
+            echo "API 키로 보이는 값이 있습니다"; exit 1; fi
+      - name: 테스트 (단위·API·평가 기준선 회귀)
+        run: pytest

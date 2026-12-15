@@ -34,3 +34,10 @@ build/
 .idea/
 .DS_Store
 Thumbs.db
+
+# 로컬 실행 데이터 (SQLite DB, 업로드 원본)
+var/
+.pytest_cache/
+
+# 학교 실제 자료는 확인 후 팀 합의로 커밋 여부 결정
+data/school/
