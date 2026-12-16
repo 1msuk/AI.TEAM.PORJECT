@@ -69,6 +69,9 @@ class Settings:
     anthropic_model: str = field(default_factory=lambda: os.getenv("ANTHROPIC_MODEL") or "claude-sonnet-5-5")
     gemini_api_key: str | None = field(default_factory=lambda: os.getenv("GEMINI_API_KEY") or None)
     gemini_model: str = field(default_factory=lambda: os.getenv("GEMINI_MODEL") or "gemini-3.5-flash-lite")
+    # 프롬프트 v2의 일반 대화 허용. 켜 두면 관련 자료가 없어도 AI를 불러 인사·소개·일반 질문에 답하게 한다.
+    # 학교 사실은 여전히 자료 근거로만 답한다 (프롬프트 제약). 근거 인용 방식(none)에서는 효과 없음.
+    general_chat: bool = field(default_factory=lambda: _env_bool("GENERAL_CHAT", True))
     llm_timeout_s: float = field(default_factory=lambda: _env_float("LLM_TIMEOUT_S", 20.0))
 
     # 입력 제한 (교재 Day 3·7: 길이 제한은 화면과 서버 양쪽에서 확인)

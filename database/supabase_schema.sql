@@ -54,8 +54,11 @@ create table if not exists chat_logs (
   prompt_version  text not null,
   generator       text not null,
   verified        boolean,
-  error           text
+  error           text,
+  answer_mode     text           -- grounded(자료 근거) / general(일반 대화) / not_found / error
 );
+-- 이 열이 생기기 전에 스키마를 실행한 DB도 다시 실행하면 열이 추가된다
+alter table chat_logs add column if not exists answer_mode text;
 create index if not exists idx_chat_logs_created_at on chat_logs (created_at desc);
 create index if not exists idx_chat_logs_prompt_version on chat_logs (prompt_version);
 

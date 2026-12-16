@@ -142,6 +142,8 @@
   .msg-q span { display: inline-block; background: var(--primary); color: #fff; padding: 10px 14px; border-radius: 16px 16px 4px 16px; max-width: 85%; text-align: left; line-height: 1.5; font-size: 14px; }
   .answer { line-height: 1.75; font-size: 15px; white-space: pre-wrap; }
   .answer.notfound { color: var(--warn); background: var(--accent-weak); border-radius: 10px; padding: 10px 12px; }
+  /* 일반 대화 답변: 학교 자료 근거가 없다는 표시 */
+  .general-badge { display: inline-block; font-size: 11px; font-weight: 600; color: var(--muted); background: #f1f5f9; border: 1px solid var(--line); border-radius: 999px; padding: 2px 9px; margin-bottom: 8px; }
   .source { display: block; border: 1px solid var(--line); border-left: 3px solid var(--primary); background: #fafbff; border-radius: 10px; padding: 10px 12px; margin-top: 10px; font-size: 13px; cursor: pointer; transition: background .15s, border-color .15s; }
   .source:hover { background: var(--primary-weak); border-color: #c7d2fe; border-left-color: var(--primary); }
   .source b { display: block; margin-bottom: 3px; color: var(--primary); }
@@ -503,7 +505,11 @@
 
   /** 답변 카드: 본문 → 근거 카드들 → 응답 시간·프롬프트 버전 → 피드백 */
   function renderAnswer(card, data) {
-    card.replaceChildren(el("div", { class: `answer${data.found ? "" : " notfound"}` }, data.answer));
+    // mode: grounded(자료 근거) / general(일반 대화) / not_found / error. 예전 서버 응답에는 mode가 없을 수 있다.
+    const general = data.mode === "general";
+    card.replaceChildren();
+    if (general) card.append(el("span", { class: "general-badge", title: "학교 학사 자료를 찾아서 한 답변이 아닙니다." }, "💬 일반 답변 · 학교 자료 근거 없음"));
+    card.append(el("div", { class: `answer${data.found || general ? "" : " notfound"}` }, data.answer));
     for (const s of data.sources) {
       card.append(el("div", { class: "source", title: "원문 열기", role: "button", tabindex: "0", onclick: () => openSource(s), onkeydown: (e) => { if (e.key === "Enter") openSource(s); } },
         el("b", {}, `📄 ${s.file} · ${s.page}쪽`), el("small", {}, s.excerpt)));
@@ -649,7 +655,7 @@
       const s = await (await api("/api/stats")).json();
 
       $("#kpis").replaceChildren(
-        kpi("전체 질문 수", s.questions, ["state", `피드백 ${s.feedback_count}건`]),
+        kpi("전체 질문 수", s.questions, ["state", `피드백 ${s.feedback_count}건` + (s.general_rate != null ? ` · 일반 답변 ${pct(s.general_rate)}` : "")]),
         kpi("평균 응답 시간", `${(s.avg_latency_ms / 1000).toFixed(2)}초`, level(s.avg_latency_ms, (v) => v <= 5000, (v) => v <= 10000)),
         kpi("도움이 됨 비율", pct(s.helpful_rate), level(s.helpful_rate, (v) => v >= 0.7, (v) => v >= 0.5)),
         kpi("'찾지 못함' 비율", pct(s.not_found_rate), level(s.not_found_rate, (v) => v <= 0.3, (v) => v <= 0.5)),

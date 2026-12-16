@@ -58,6 +58,10 @@ def run(testset: Path, data_dir: Path, name: str) -> dict:
                 "id": case["id"], "question": case["question"], "should_find": should_find,
                 "found": res["found"], "source_ok": source_ok if should_find else None,
                 "hallucinated": (not should_find) and res["found"],
+                # 프롬프트 v2: 일반 대화로 답했는지, 기대한 답변 종류와 맞는지
+                "mode": res.get("mode"),
+                "expected_mode": (case.get("expected_mode") or "").strip() or None,
+                "school_as_general": case.get("difficulty") == "자료에 없음" and res.get("mode") == "general",
                 "got": f"{first.get('file', '')}:{first.get('page', '')}" if first else "",
                 "expected": f"{case['expected_file']}:{case['expected_page']}" if should_find else "(없음)",
                 "answer": res["answer"], "latency_ms": res["latency_ms"],
@@ -70,17 +74,27 @@ def run(testset: Path, data_dir: Path, name: str) -> dict:
         "run_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "conditions": {
             "testset": testset.name, "data_dir": data_dir.name,
-            "generator": settings.llm_provider, "model": settings.anthropic_model if settings.llm_provider == "anthropic" else None,
+            "generator": settings.llm_provider,
+            "model": {"anthropic": settings.anthropic_model, "gemini": settings.gemini_model}.get(settings.llm_provider),
+            "general_chat": settings.general_chat,
             "prompt_version": settings.prompt_version, "top_k": settings.top_k, "min_coverage": settings.min_coverage,
             "chunk_chars": settings.chunk_chars, "verify_answers": settings.verify_answers,
         },
         "cases": len(rows),
         "source_accuracy": round(sum(r["source_ok"] for r in answerable) / len(answerable), 3) if answerable else None,
         "hallucinated": sum(r["hallucinated"] for r in rows),
+        # 자료에 없는 학교 질문에 일반 답변을 한 건수 (학교 사실을 지어냈을 위험, 목표 0)
+        "school_as_general": sum(r["school_as_general"] for r in rows),
+        # 일반 대화 질문 중 일반 답변으로 답한 비율 (AI 생성기에서만 의미 있음)
+        "general_ok": _ratio([r for r in rows if r["expected_mode"] == "general"], lambda r: r["mode"] == "general"),
         "avg_latency_ms": round(sum(latencies) / len(latencies)) if latencies else 0,
         "rows": rows,
     }
     return summary
+
+
+def _ratio(rows: list[dict], ok) -> str | None:
+    return f"{sum(1 for r in rows if ok(r))}/{len(rows)}" if rows else None
 
 
 def main() -> None:
@@ -98,11 +112,20 @@ def main() -> None:
 
     print(f"{'id':<5}{'결과':<6}{'기대':<34}{'실제':<34}")
     for r in summary["rows"]:
-        mark = ("OK" if r["source_ok"] else "NG") if r["should_find"] else ("지어냄" if r["hallucinated"] else "OK")
+        if r["should_find"]:
+            mark = "OK" if r["source_ok"] else "NG"
+        elif r["hallucinated"] or r["school_as_general"]:
+            mark = "지어냄"
+        elif r["expected_mode"] == "general":
+            mark = "OK" if r["mode"] == "general" else "NG"
+        else:
+            mark = "OK"
         print(f"{r['id']:<5}{mark:<6}{r['expected'][:32]:<34}{r['got'][:32]:<34}")
     shown = out_file.relative_to(ROOT) if out_file.is_relative_to(ROOT) else out_file
     print(f"\n근거 정확도: {summary['source_accuracy']:.0%}  지어낸 답변: {summary['hallucinated']}건  "
           f"평균 응답: {summary['avg_latency_ms']}ms  → {shown}")
+    print(f"일반 대화 답변: {summary['general_ok']}  자료에 없는 학교 질문에 일반 답변: {summary['school_as_general']}건"
+          + ("  (근거 인용 방식은 일반 대화를 하지 않음)" if summary["conditions"]["generator"] in {"none", "extractive"} else ""))
 
 
 if __name__ == "__main__":

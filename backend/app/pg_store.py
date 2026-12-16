@@ -128,14 +128,14 @@ class PgStore:
     # ---------- 로그·피드백 ----------
     def add_log(self, *, owner_id: str, scope: str, user_input: str, ai_output: str, found: bool,
                 sources: list[dict], latency_ms: int, prompt_version: str, generator: str,
-                verified: bool | None, error: str | None) -> int:
+                verified: bool | None, error: str | None, answer_mode: str | None = None) -> int:
         with self._pool.connection() as conn, conn.transaction():
             row = conn.execute(
                 "INSERT INTO chat_logs (owner_id, scope, user_input, ai_output, found, sources_json,"
-                " latency_ms, prompt_version, generator, verified, error)"
-                " VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id",
+                " latency_ms, prompt_version, generator, verified, error, answer_mode)"
+                " VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id",
                 (owner_id, scope, user_input, ai_output, found, Jsonb(sources), latency_ms,
-                 prompt_version, generator, verified, error),
+                 prompt_version, generator, verified, error, answer_mode),
             ).fetchone()
         return int(row[0])
 
@@ -158,9 +158,10 @@ class PgStore:
         """대시보드 지표. 질문 원문은 내보내지 않고 집계 값만 반환한다 (store.py와 같은 형식)."""
         since = (datetime.now(timezone.utc) - timedelta(days=days - 1)).date()
         with self._pool.connection() as conn:
-            total, found, avg_ms, errors = conn.execute(
+            total, found, avg_ms, errors, general = conn.execute(
                 "SELECT COUNT(*), COUNT(*) FILTER (WHERE found), COALESCE(AVG(latency_ms), 0),"
-                " COUNT(*) FILTER (WHERE error IS NOT NULL) FROM chat_logs"
+                " COUNT(*) FILTER (WHERE error IS NOT NULL), COUNT(*) FILTER (WHERE answer_mode = 'general')"
+                " FROM chat_logs"
             ).fetchone()
             # p95: store.py와 같은 규칙 (정렬 후 min(n-1, floor(n*0.95))번째 값)
             p95_row = conn.execute(
@@ -182,7 +183,9 @@ class PgStore:
         return {
             "questions": total,
             "found_rate": round(found / total, 3) if total else None,
-            "not_found_rate": round(1 - found / total, 3) if total else None,
+            # 일반 대화 답변은 '찾지 못함'으로 세지 않는다
+            "not_found_rate": round(1 - (found + general) / total, 3) if total else None,
+            "general_rate": round(general / total, 3) if total else None,
             "error_rate": round(errors / total, 3) if total else None,
             "avg_latency_ms": round(float(avg_ms)),
             "p95_latency_ms": p95,

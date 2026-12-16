@@ -57,7 +57,8 @@ CREATE TABLE IF NOT EXISTS chat_logs (
     prompt_version  TEXT NOT NULL,
     generator       TEXT NOT NULL,
     verified        INTEGER,
-    error           TEXT
+    error           TEXT,
+    answer_mode     TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_chat_logs_created_at ON chat_logs (created_at);
 CREATE INDEX IF NOT EXISTS idx_chat_logs_prompt_version ON chat_logs (prompt_version);
@@ -96,6 +97,14 @@ class Store:
         self._conn = sqlite3.connect(db_path, check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
         self._conn.executescript(SCHEMA)
+        self._migrate()
+
+    def _migrate(self) -> None:
+        """예전에 만든 var/app.db에 없는 열을 추가한다 (CREATE TABLE IF NOT EXISTS는 열을 늘리지 않음)."""
+        cols = {r[1] for r in self._conn.execute("PRAGMA table_info(chat_logs)")}
+        if "answer_mode" not in cols:
+            with self._conn:
+                self._conn.execute("ALTER TABLE chat_logs ADD COLUMN answer_mode TEXT")
 
     def close(self) -> None:
         self._conn.close()
@@ -157,14 +166,15 @@ class Store:
     # ---------- 로그·피드백 ----------
     def add_log(self, *, owner_id: str, scope: str, user_input: str, ai_output: str, found: bool,
                 sources: list[dict], latency_ms: int, prompt_version: str, generator: str,
-                verified: bool | None, error: str | None) -> int:
+                verified: bool | None, error: str | None, answer_mode: str | None = None) -> int:
         with self._lock, self._conn:
             cur = self._conn.execute(
                 "INSERT INTO chat_logs (created_at, owner_id, scope, user_input, ai_output, found, sources_json,"
-                " latency_ms, prompt_version, generator, verified, error) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                " latency_ms, prompt_version, generator, verified, error, answer_mode)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (_now(), owner_id, scope, user_input, ai_output, int(found),
                  json.dumps(sources, ensure_ascii=False), latency_ms, prompt_version, generator,
-                 None if verified is None else int(verified), error),
+                 None if verified is None else int(verified), error, answer_mode),
             )
         return int(cur.lastrowid)
 
@@ -189,6 +199,7 @@ class Store:
             "SELECT COUNT(*), COALESCE(SUM(found), 0), COALESCE(AVG(latency_ms), 0) FROM chat_logs"
         ).fetchone()
         errors = c.execute("SELECT COUNT(*) FROM chat_logs WHERE error IS NOT NULL").fetchone()[0]
+        general = c.execute("SELECT COUNT(*) FROM chat_logs WHERE answer_mode = 'general'").fetchone()[0]
         latencies = [r[0] for r in c.execute("SELECT latency_ms FROM chat_logs ORDER BY latency_ms")]
         p95 = latencies[min(len(latencies) - 1, int(len(latencies) * 0.95))] if latencies else 0
         fb_total, fb_up = c.execute(
@@ -212,7 +223,9 @@ class Store:
         return {
             "questions": total,
             "found_rate": round(found / total, 3) if total else None,
-            "not_found_rate": round(1 - found / total, 3) if total else None,
+            # 일반 대화 답변은 '찾지 못함'으로 세지 않는다
+            "not_found_rate": round(1 - (found + general) / total, 3) if total else None,
+            "general_rate": round(general / total, 3) if total else None,
             "error_rate": round(errors / total, 3) if total else None,
             "avg_latency_ms": round(avg_ms),
             "p95_latency_ms": p95,

@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .config import Settings
-from .llm import GenerationError, Generator
+from .llm import GENERAL, GROUNDED, NOT_FOUND, GenerationError, Generator
 from .pdf_loader import PdfError, chunk_pages, extract_pages
 from .retriever import BM25Index, SearchHit
 from .store import SCHOOL_OWNER, DocumentRow, Store
@@ -119,14 +119,20 @@ class QAService:
         started = time.perf_counter()
         error: str | None = None
         verified: bool | None = None
-        answer, found, sources = "", False, []
+        answer, found, sources, mode = "", False, [], NOT_FOUND
 
         hits = self.index.search(question, self._allowed_documents(owner_id, scope), self.settings.top_k)
         relevant = [h for h in hits if h.coverage >= self.settings.min_coverage]
-        if relevant:
+        # 관련 자료가 없어도 AI 생성기라면 부른다: 인사·소개·일반 질문은 프롬프트가 [일반]으로 답하고,
+        # 학교 질문이면 NOT_FOUND를 돌려준다. 근거 인용 방식은 자료 없이 답할 수 없으므로 부르지 않는다.
+        call_without_hits = self.settings.general_chat and self.generator.name != "extractive"
+        if relevant or call_without_hits:
             try:
                 generated = self.generator.generate(question, relevant)
-                found = generated.found
+                # 자료가 하나도 없는데 근거형 답을 냈다면 지어낸 것이므로 버린다.
+                found = generated.found and bool(relevant)
+                if generated.mode == GENERAL:
+                    answer, mode = generated.text, GENERAL
                 if found:
                     used = [relevant[i - 1] for i in generated.cited] or relevant[:1]
                     answer = generated.text
@@ -134,12 +140,15 @@ class QAService:
                         verified = verify(answer, [h.chunk.text for h in used]).passed
                         found = verified
                     if found:
+                        mode = GROUNDED
                         sources = [self._source(h, answer) for h in used]
             except GenerationError as exc:
                 error = str(exc)
                 log.warning("답변 생성 실패: %s", exc)
 
-        if not found:
+        if error:
+            mode = "error"
+        if not found and mode != GENERAL:
             answer = (
                 "답변을 만드는 중 문제가 생겼습니다. 잠시 후 다시 시도해 주세요."
                 if error
@@ -151,12 +160,13 @@ class QAService:
         log_id = self.store.add_log(
             owner_id=owner_id, scope=scope, user_input=question, ai_output=answer, found=found,
             sources=sources, latency_ms=latency_ms, prompt_version=self.settings.prompt_version,
-            generator=self.generator.name, verified=verified, error=error,
+            generator=self.generator.name, verified=verified, error=error, answer_mode=mode,
         )
         return {
             "answer": answer,
             "sources": sources,
             "found": found,
+            "mode": mode,  # grounded(자료 근거) / general(일반 대화, 근거 없음) / not_found / error
             "log_id": log_id,
             "latency_ms": latency_ms,
             "prompt_version": self.settings.prompt_version,

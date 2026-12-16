@@ -19,6 +19,10 @@ from .retriever import SearchHit
 from .text import split_sentences, tokenize
 
 NOT_FOUND_TOKEN = "NOT_FOUND"
+GENERAL_TAG = "[일반]"  # 프롬프트 v2: 학교 자료와 무관한 일반 대화 답변 표시
+
+# 답변 종류
+GROUNDED, GENERAL, NOT_FOUND = "grounded", "general", "not_found"
 ANTHROPIC_URL = "https://api.anthropic.com/v1/messages"
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
@@ -32,6 +36,7 @@ class Generated:
     text: str          # 사용자에게 보여 줄 답변 (근거 없음이면 빈 문자열)
     found: bool
     cited: list[int]   # 답변이 인용한 근거 번호 (1부터)
+    mode: str = GROUNDED  # grounded(자료 근거) / general(일반 대화) / not_found
 
 
 class Generator(Protocol):
@@ -48,6 +53,8 @@ def load_prompt(prompts_dir: Path, version: str) -> str:
 
 
 def format_context(hits: list[SearchHit]) -> str:
+    if not hits:
+        return "(관련 자료 없음)"
     return "\n\n".join(
         f"[{i}] 파일: {h.chunk.filename} / {h.chunk.page}쪽\n{h.chunk.text}" for i, h in enumerate(hits, start=1)
     )
@@ -73,7 +80,7 @@ class ExtractiveGenerator:
                 scored.append((overlap - 0.05 * (i - 1), i, order, sentence))
         scored.sort(key=lambda s: s[0], reverse=True)
         if not scored or scored[0][0] < 0.3:
-            return Generated("", False, [])
+            return Generated("", False, [], NOT_FOUND)
         best = scored[0][0]
         picked = [s for s in scored if s[0] >= best * 0.7][: self.max_sentences]
         picked.sort(key=lambda s: (s[1], s[2]))  # 원문 순서대로 읽히게
@@ -158,8 +165,13 @@ _CITE_RE = re.compile(r"\[(\d+)\]")
 
 
 def parse_model_answer(text: str, n_hits: int) -> Generated:
+    text = (text or "").strip()
+    if text.startswith(GENERAL_TAG):
+        # 일반 대화 답변: 근거가 없으므로 인용 번호를 지우고 found=False로 둔다.
+        clean = _CITE_RE.sub("", text[len(GENERAL_TAG):]).strip()
+        return Generated(clean, False, [], GENERAL) if clean else Generated("", False, [], NOT_FOUND)
     if not text or NOT_FOUND_TOKEN in text:
-        return Generated("", False, [])
+        return Generated("", False, [], NOT_FOUND)
     cited = sorted({int(m) for m in _CITE_RE.findall(text) if 1 <= int(m) <= n_hits})
     clean = _CITE_RE.sub("", text).strip()
     return Generated(clean, True, cited)
