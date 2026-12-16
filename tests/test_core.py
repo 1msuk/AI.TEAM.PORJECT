@@ -132,3 +132,57 @@ def test_anthropic_generator_raises_on_http_error():
     gen = _anthropic(lambda request: httpx.Response(529, json={"error": "overloaded"}))
     with pytest.raises(GenerationError, match="529"):
         gen.generate("질문", _index().search("수강", {"d1"}))
+
+
+# ---------- 학교별 자료 (data/schools) ----------
+def test_school_of_reads_filename_prefix():
+    from app.service import school_of
+
+    assert school_of("대구가톨릭대_휴학복학_안내.pdf") == "대구가톨릭대"
+    assert school_of("휴학안내.pdf") == ""
+
+
+def test_school_filter_keeps_answers_inside_selected_school(settings, tmp_path):
+    from dataclasses import replace
+
+    from conftest import ROOT
+    from app.llm import build_generator
+    from app.retriever import BM25Index
+    from app.service import QAService
+    from app.store import Store
+
+    real = replace(settings, school_data_dir=ROOT / "data" / "schools", db_path=tmp_path / "real.db")
+    svc = QAService(real, Store(real.db_path), BM25Index(), build_generator(real))
+    svc.ingest_school_dir(real.school_data_dir)
+    assert "대구가톨릭대" in svc.schools()
+
+    result = svc.ask("u", "2학기 기말고사 언제야?", "school", "경북대")
+    assert result["found"]
+    assert all(src["file"].startswith("경북대_") for src in result["sources"])
+
+
+def test_school_source_files_are_well_formed():
+    import importlib.util
+    import sys
+
+    from conftest import ROOT
+
+    spec = importlib.util.spec_from_file_location("make_school_pdfs", ROOT / "tools" / "make_school_pdfs.py")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module  # dataclass가 모듈을 찾을 수 있게 등록
+    spec.loader.exec_module(module)
+    docs = [module.parse(p) for p in sorted(module.SRC_DIR.glob("*.txt"))]
+    assert docs, "원문 파일이 없습니다"
+    for doc in docs:
+        # 출처는 공식 URL 또는 학교·기관 배포 문서명(PDF/HWP) 중 하나가 있어야 한다.
+        source = doc.meta["출처"]
+        assert "http" in source or "PDF" in source or "HWP" in source or "공지" in source, f"{doc.name}: 출처 필요"
+
+
+def test_synonyms_link_school_specific_terms():
+    from app.text import tokenize
+
+    # 학교마다 다르게 부르는 말(입영휴학, 제대)도 표준어 토큰(군휴학, 전역)을 함께 만든다.
+    assert "군휴학" in tokenize("입영휴학은 3년 이내이다")
+    assert "전역" in tokenize("제대하고 언제 복학해?", drop_stopwords=True)
+    assert "군휴학" not in tokenize("일반휴학 기간")

@@ -100,15 +100,23 @@ class QAService:
         return path, doc
 
     # ---------- 질문 ----------
-    def _allowed_documents(self, owner_id: str, scope: str) -> set[str]:
+    def schools(self) -> list[str]:
+        """학교 자료 파일명 앞부분('대구가톨릭대_...')으로 등록된 학교 목록을 만든다."""
+        names = {school_of(d.filename) for d in self.store.list_documents(SCHOOL_OWNER) if d.scope == "school"}
+        return sorted(n for n in names if n)
+
+    def _allowed_documents(self, owner_id: str, scope: str, school: str | None = None) -> set[str]:
         docs = self.store.list_documents(owner_id)
+        if school:
+            # 학교를 고르면 학교 자료는 그 학교 것만 남긴다. 내 자료는 그대로 둔다.
+            docs = [d for d in docs if d.scope != "school" or school_of(d.filename) == school]
         if scope == "school":
             return {d.id for d in docs if d.scope == "school"}
         if scope == "mine":
             return {d.id for d in docs if d.scope == "user" and d.owner_id == owner_id}
         return {d.id for d in docs}
 
-    def ask(self, owner_id: str, question: str, scope: str = "all") -> dict:
+    def ask(self, owner_id: str, question: str, scope: str = "all", school: str | None = None) -> dict:
         question = (question or "").strip()
         if not question:
             raise UserInputError("질문을 입력해 주세요.")
@@ -126,7 +134,7 @@ class QAService:
         is_llm = self.generator.name != "extractive"
         top_k = self.settings.top_k_llm if is_llm else self.settings.top_k
         threshold = self.settings.min_coverage_llm if is_llm else self.settings.min_coverage
-        hits = self.index.search(question, self._allowed_documents(owner_id, scope), top_k)
+        hits = self.index.search(question, self._allowed_documents(owner_id, scope, school), top_k)
         relevant = [h for h in hits if h.coverage >= threshold]
         if is_llm:
             relevant = self._expand_to_pages(relevant)
@@ -217,6 +225,12 @@ class QAService:
         if self.store.log_owner(log_id) != owner_id:
             raise NotFoundError("답변 기록을 찾을 수 없습니다.")
         self.store.upsert_feedback(log_id, owner_id, rating, (comment or "").strip() or None)
+
+
+def school_of(filename: str) -> str:
+    """'대구가톨릭대_휴학복학_안내.pdf' -> '대구가톨릭대'. 구분자가 없으면 빈 문자열."""
+    head, sep, _rest = filename.partition("_")
+    return head if sep else ""
 
 
 def _norm_number(n: str) -> str:

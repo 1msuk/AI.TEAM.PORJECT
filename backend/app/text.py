@@ -59,7 +59,7 @@ _SUFFIXES = sorted(
     key=len,
     reverse=True,
 )
-QUESTION_STOPWORDS |= {"때", "할때", "뭘", "뭐", "어떤", "무슨"}
+QUESTION_STOPWORDS |= {"때", "할때", "뭘", "뭐", "어떤", "무슨", "누구", "누구랑", "누구와", "어디서", "어디에서", "받아야", "들어야", "필요해", "되나", "알고"}
 
 
 def strip_suffix(word: str, rounds: int = 2) -> str:
@@ -76,6 +76,32 @@ def strip_suffix(word: str, rounds: int = 2) -> str:
     return word
 
 
+# 학교마다 같은 제도를 다르게 부르는 말. 문서와 질문 모두에서 왼쪽 표준어 토큰을 함께 만들어
+# "군휴학"으로 물어도 "입영휴학", "군입대휴학"이라고 쓴 학교 자료를 찾게 한다.
+# 표준어와 이름이 같은 말은 넣지 않는다(이미 같은 토큰이 나온다).
+SYNONYMS: dict[str, tuple[str, ...]] = {
+    "군휴학": ("입영휴학", "군입대휴학", "군입휴학", "입대휴학", "군입영"),
+    "전역": ("제대",),
+    "일반휴학": ("가사휴학",),
+    "기말고사": ("기말시험", "정기시험", "학기말고사"),
+    "중간고사": ("중간시험",),
+    "성적장학": ("성적우수장학", "학업성적우수장학", "학기성적우수장학", "성적장학금"),
+    "형제자매": ("한가정재학생", "천마가족"),
+    "수강포기": ("수강취소", "수강철회"),
+}
+_VARIANT_TO_CANON = {v: canon for canon, variants in SYNONYMS.items() for v in variants}
+
+
+def _canonical_extras(word: str) -> list[str]:
+    """어절에 다른 이름(동의어)이 들어 있으면 표준어 토큰과 그 2-gram을 돌려준다."""
+    extras: list[str] = []
+    for variant, canon in _VARIANT_TO_CANON.items():
+        if variant in word and canon not in word:
+            extras.append(canon)
+            extras.extend(canon[i : i + 2] for i in range(len(canon) - 1))
+    return extras
+
+
 def tokenize(text: str, drop_stopwords: bool = False) -> list[str]:
     """어절(조사·어미 제거)과 글자 2-gram을 함께 만든다. 문서와 질문에 같은 규칙을 쓴다."""
     tokens: list[str] = []
@@ -89,6 +115,7 @@ def tokenize(text: str, drop_stopwords: bool = False) -> list[str]:
         tokens.append(word)
         if len(word) >= 3 and not word.isdigit():
             tokens.extend(word[i : i + 2] for i in range(len(word) - 1))
+        tokens.extend(_canonical_extras(word))
     return tokens
 
 

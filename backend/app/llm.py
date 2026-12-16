@@ -21,6 +21,10 @@ from .text import split_sentences, tokenize
 
 log = logging.getLogger("app.llm")
 
+META_MARKS = ("문서:", "출처:", "확인일:", "주의:")
+# "2. 처리 상태"처럼 번호로 시작하고 문장으로 끝나지 않는 줄은 소제목이다.
+_HEADING_RE = re.compile(r"^\d+\.\s+\D")
+
 NOT_FOUND_TOKEN = "NOT_FOUND"
 GENERAL_TAG = "[일반]"  # 프롬프트 v2: 학교 자료와 무관한 일반 대화 답변 표시
 
@@ -76,6 +80,11 @@ class ExtractiveGenerator:
             for order, sentence in enumerate(split_sentences(hit.chunk.text)):
                 # 안내 문구, 마침표 없이 끝나는 짧은 줄(제목)은 답변 문장에서 뺀다
                 if sentence.startswith("※") or len(sentence) < 8 or (len(sentence) < 25 and not sentence.endswith(".")):
+                    continue
+                # 자료 머리말의 출처·확인일 줄은 근거 표시용이지 답이 아니다
+                if any(mark in sentence for mark in META_MARKS):
+                    continue
+                if _HEADING_RE.match(sentence) and not sentence.endswith("."):
                     continue
                 s_tokens = set(tokenize(sentence))
                 overlap = len(q & s_tokens) / (len(q) or 1)
