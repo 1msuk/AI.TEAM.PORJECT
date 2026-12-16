@@ -1,0 +1,15 @@
+# Streamlit 화면 테마. 밝은 배경 + 검정 글자 + 보라색 강조 하나.
+[theme]
+base = "light"
+primaryColor = "#6d28d9"
+backgroundColor = "#fafaf9"
+secondaryBackgroundColor = "#f4f2ee"
+textColor = "#0a0a0a"
+font = "sans serif"
+
+[client]
+toolbarMode = "minimal"
+
+[server]
+# 서버 업로드 한도를 서비스 제한(10MB)과 맞춘다
+maxUploadSize = 10
