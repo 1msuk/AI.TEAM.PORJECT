@@ -1,7 +1,8 @@
 """SQLite 저장소 (로컬 개발·평가용).
 
 테이블 구조는 database/supabase_schema.sql과 같은 이름·열을 쓴다.
-배포 단계에서 Supabase로 옮길 때 이 모듈의 메서드만 Supabase 클라이언트로 바꾸면 된다.
+배포용 PostgreSQL(Supabase) 저장소는 pg_store.py에 같은 메서드로 있다.
+어느 쪽을 쓸지는 open_store()가 DB_BACKEND 설정을 보고 고른다.
 """
 
 from __future__ import annotations
@@ -225,3 +226,17 @@ class Store:
     @staticmethod
     def _doc(row: sqlite3.Row) -> DocumentRow:
         return DocumentRow(row["id"], row["owner_id"], row["scope"], row["filename"], row["pages"], row["created_at"])
+
+
+POSTGRES_BACKENDS = {"supabase", "postgres", "postgresql"}
+
+
+def open_store(settings):  # settings: config.Settings → Store 또는 PgStore
+    """DB_BACKEND 값에 맞는 저장소를 연다. 기본값은 sqlite."""
+    if settings.db_backend == "sqlite":
+        return Store(settings.db_path)
+    if settings.db_backend in POSTGRES_BACKENDS:
+        from .pg_store import PgStore  # psycopg는 이 경로에서만 필요하다
+
+        return PgStore(settings.database_url or "")
+    raise ValueError(f"지원하지 않는 DB_BACKEND: {settings.db_backend} (sqlite 또는 supabase)")

@@ -1,4 +1,4 @@
-# AI.TEAM.PORJECT
+# AI.TEAM.PROJECT
 클로드 링크 : https://claude.ai/share/515b1733-4bc1-4cfc-b7f3-ac80b2aabc1c
 
 AI 프로덕트 과정(2026.12.15 ~ 2027.1.6, 15일) 팀 프로젝트 저장소입니다.
@@ -80,13 +80,13 @@ API 키가 없어도 가상 학사 자료로 바로 질문해 볼 수 있습니�
 
 ## 시작하기
 ```bash
-git clone https://github.com/1msuk/AI.TEAM.PORJECT.git
-cd AI.TEAM.PORJECT
+git clone https://github.com/1msuk/AI.TEAM.PROJECT.git
+cd AI.TEAM.PROJECT
 cp .env.example .env   # 각자 값 입력. .env는 커밋하지 않습니다.
 ```
 
 ## 보안 원칙
-- API 키, Supabase service_role 키, DB 비밀번호는 코드와 저장소에 넣지 않습니다.
+- API 키, Supabase secret 키, DB 비밀번호(`DATABASE_URL`)는 코드와 저장소에 넣지 않습니다.
 - AI 키는 브라우저 코드에 두지 않고 서버 환경변수에만 둡니다.
 - 실제 개인정보는 실습 데이터로 쓰지 않습니다. 필요하면 가상 데이터로 바꿉니다.
 - 키를 실수로 올렸다면 커밋을 지우는 것으로 끝내지 말고 즉시 폐기 후 재발급합니다.
@@ -136,7 +136,9 @@ cp .env.example .env   # 각자 값 입력. .env는 커밋하지 않습니다.
 | 대시보드 (질문 수, 응답 시간, 도움이 됨 비율, 찾지 못함 비율, 오류율, 버전별 비교) | 운영 | 구현·테스트 | `/api/stats`, 화면 대시보드 탭 |
 | 평가 스크립트 (근거 정확도, 지어낸 답변 수) | 평가 | 구현·테스트 | `tools/evaluate.py` |
 | 자료 수집 스크립트 (출처·수집일·해시 기록) | 데이터 | 구현·테스트 (가짜 서버로 확인) | `tools/collect_pdfs.py` |
-| Supabase (pgvector, RLS, 익명 로그인) | 배포 | SQL 초안만 작성, 미검증 | `database/supabase_schema.sql` |
+| Gemini API 답변 생성 | Should | 구현, 단위 테스트는 가짜 응답으로 확인 (실제 키로는 미확인) | `llm.py` |
+| Supabase 저장소 (PostgreSQL 직접 연결, RLS로 브라우저 접근 차단) | 배포 | 구현·테스트 (로컬 PostgreSQL 16에서 API 테스트 전체 통과, 실제 Supabase는 미확인) | `pg_store.py`, `database/supabase_schema.sql` |
+| pgvector 임베딩 검색, Supabase 익명 로그인 | 실험 | 미착수 (Day 7~8) | |
 | 배포, 학사 일정 달력, 음성 질문 | Could | 미착수 | |
 
 | 질문하기 | 내 자료 | 대시보드 |
@@ -168,7 +170,33 @@ pytest
 python tools/evaluate.py --name baseline
 ```
 
-Claude API로 답변을 만들려면 `.env`에 `LLM_PROVIDER=anthropic`과 `ANTHROPIC_API_KEY`를 넣습니다. 키는 서버에서만 읽고 브라우저로 보내지 않습니다.
+AI로 답변을 만들려면 `.env`에 아래 중 하나를 넣습니다. 키는 서버에서만 읽고 브라우저로 보내지 않습니다.
+
+| 사용할 AI | `.env` 설정 |
+|---|---|
+| Gemini | `LLM_PROVIDER=gemini`, `GEMINI_API_KEY`, `GEMINI_MODEL` (AI Studio에서 쓸 수 있는 모델 이름) |
+| Claude | `LLM_PROVIDER=anthropic`, `ANTHROPIC_API_KEY` |
+
+Gemini 무료 등급은 보낸 내용이 Google 제품 개선에 쓰일 수 있습니다. 실제 성적표 같은 개인정보는 보내지 않습니다.
+
+### Supabase에 연결하기 (배포용)
+
+기본값은 `DB_BACKEND=sqlite`라서 키 없이 로컬에서 그대로 개발할 수 있습니다. 배포하거나 팀이 같은 데이터를 봐야 할 때만 Supabase로 바꿉니다.
+
+1. Supabase 대시보드 > **SQL Editor**에서 `database/supabase_schema.sql` 전체를 붙여 넣고 **Run**. Table Editor에 `documents`, `chunks`, `chat_logs`, `feedback` 네 표가 보이면 성공입니다.
+2. 상단 **Connect** > **Session pooler**의 연결 문자열을 복사합니다. (Direct connection은 IPv6 전용이라 집·학교 네트워크에서 안 될 수 있습니다.) `[YOUR-PASSWORD]` 자리에 프로젝트를 만들 때 정한 DB 비밀번호를 넣습니다.
+3. `.env`에 넣고 서버를 다시 켭니다.
+   ```dotenv
+   DB_BACKEND=supabase
+   # 예시 모양입니다. 실제 값은 Connect 창에서 복사합니다.
+   DATABASE_URL=postgresql://postgres.xxxx:비밀번호@aws-0-ap-northeast-2.pooler.supabase.com:5432/postgres
+   ```
+4. 질문을 하나 던진 뒤 Table Editor의 `chat_logs`에 행이 생겼는지 확인합니다. 학교 기본 자료는 처음 켤 때 `documents`에 자동으로 들어갑니다.
+
+- 서버가 DB에 직접 접속해 읽고 쓰므로 publishable 키와 secret 키는 지금 서버에서 쓰지 않습니다. 브라우저가 Supabase에 직접 접속하는 기능(익명 로그인 등)을 붙일 때 씁니다.
+- 표에는 RLS가 켜져 있고 정책이 없습니다. 그래서 publishable 키로는 아무 행도 읽거나 쓸 수 없습니다.
+- 표가 없으면 서버가 켜지지 않고 "supabase_schema.sql을 먼저 실행하세요"라는 메시지를 냅니다.
+- 테스트를 PostgreSQL로도 돌리려면 빈 테스트용 DB 주소를 넣습니다: `TEST_DATABASE_URL=postgresql://... pytest` (실제 Supabase 프로젝트 주소는 넣지 않습니다. 테스트가 표를 비웁니다.) CI는 PostgreSQL 컨테이너로 자동 실행합니다.
 
 ## 4. 구조
 
@@ -180,9 +208,9 @@ Claude API로 답변을 만들려면 `.env`에 `LLM_PROVIDER=anthropic`과 `ANTH
    1) 입력 확인 (빈 질문, 300자 초과, 범위 값)
    2) 볼 수 있는 자료만 골라 검색 (학교 자료 + 내 자료)      retriever.py
    3) 질문 핵심어가 충분히 맞는 조각만 남김 (MIN_COVERAGE)
-   4) 답변 생성: 근거 문장 인용 또는 Claude API            llm.py  (키는 여기만)
+   4) 답변 생성: 근거 문장 인용, Gemini 또는 Claude API   llm.py  (키는 여기만)
    5) (실험) 답변 검증: 숫자·문장이 근거에 있는지          verifier.py
-   6) 응답 시간 측정, 로그 저장                          store.py
+   6) 응답 시간 측정, 로그 저장                          store.py / pg_store.py
    ▼
 {answer, sources[{file, page, excerpt}], found, log_id, latency_ms, prompt_version}
 ```
@@ -193,9 +221,10 @@ Claude API로 답변을 만들려면 `.env`에 `LLM_PROVIDER=anthropic`과 `ANTH
 | `text.py` | 줄바꿈 정리, 문장 나누기(날짜 마침표 보호), 조사 제거, 토큰 만들기 |
 | `pdf_loader.py` | PDF 검사(형식·암호·쪽수·스캔본), 쪽별 텍스트, 조각 나누기 |
 | `retriever.py` | BM25 검색과 질문 핵심어 범위(coverage) 계산 |
-| `llm.py` | 답변 생성기 2종과 프롬프트 파일 읽기 (`prompts/v1.txt`) |
+| `llm.py` | 답변 생성기 3종(근거 인용, Gemini, Claude)과 프롬프트 파일 읽기 (`prompts/v1.txt`) |
 | `verifier.py` | 답변 검증 규칙 |
-| `store.py` | SQLite 저장소. 테이블 이름은 Supabase와 같게 맞춤 |
+| `store.py` | SQLite 저장소와 저장소 선택(`open_store`, `DB_BACKEND`) |
+| `pg_store.py` | PostgreSQL(Supabase) 저장소. `store.py`와 같은 메서드·같은 결과 |
 | `service.py` | 업로드·질문·피드백 흐름 |
 | `main.py` | API와 화면 제공 |
 
@@ -347,4 +376,5 @@ MIN_COVERAGE=0.35 python tools/evaluate.py --name exp-04-coverage
 | 색인을 메모리에 두고 자료가 바뀔 때마다 전체 재구성 | 조각이 수만 개가 되면 느려짐 (현재 O(n)) | pgvector 근사 검색(hnsw) 또는 역색인 |
 | 표가 많은 PDF는 행이 깨질 수 있음 | 학사일정 표의 요일 일부가 다음 줄로 밀림 | 표 추출 도구 검토, 표는 CSV로 따로 적재 |
 | 요청 횟수 제한 없음 | 반복 호출로 비용 증가 가능 | 배포 시 사용자별 분당 요청 제한, AI 사용 한도 설정 |
-| Claude API 실제 호출은 키가 없어 미확인 | 응답 형식이 다르면 파싱 실패 가능 | Day 6에 실제 키로 확인, 실패 시 오류 로그 확인 |
+| Gemini·Claude API 실제 호출은 키가 없어 미확인 | 응답 형식이 다르면 파싱 실패 가능 | Day 6에 실제 키로 확인, 실패 시 오류 로그 확인 |
+| 업로드한 PDF 원본은 서버 디스크(`var/uploads`)에 저장 | 배포 서버가 재시작되면 원본 PDF 열기가 안 될 수 있음 (DB의 조각·검색은 유지) | Supabase Storage로 옮기기 |

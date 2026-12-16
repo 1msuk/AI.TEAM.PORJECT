@@ -3,6 +3,7 @@
 - ExtractiveGenerator: API 키 없이 근거 조각에서 질문과 가장 맞는 문장을 그대로 골라 답한다.
   지어낼 수 없으므로 평가의 기준선과 키 없는 시연에 쓴다.
 - AnthropicGenerator: Claude API로 근거 조각만 보고 답을 쓴다. 키는 서버 환경변수에서만 읽는다.
+- GeminiGenerator: Gemini API로 같은 일을 한다. 프롬프트·답변 형식([번호] 인용, NOT_FOUND)은 같다.
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ from .text import split_sentences, tokenize
 
 NOT_FOUND_TOKEN = "NOT_FOUND"
 ANTHROPIC_URL = "https://api.anthropic.com/v1/messages"
+GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
 
 class GenerationError(RuntimeError):
@@ -110,6 +112,48 @@ class AnthropicGenerator:
         return parse_model_answer(text, len(hits))
 
 
+class GeminiGenerator:
+    name = "gemini"
+
+    def __init__(self, api_key: str, model: str, system_prompt: str, timeout_s: float = 20.0,
+                 client: httpx.Client | None = None) -> None:
+        if not api_key:
+            raise ValueError("GEMINI_API_KEY가 설정되지 않았습니다.")
+        if not model:
+            raise ValueError("GEMINI_MODEL이 설정되지 않았습니다.")
+        # 키는 주소(쿼리)가 아니라 헤더로 보낸다. 주소는 서버·프록시 로그에 남을 수 있다.
+        self._headers = {"x-goog-api-key": api_key, "content-type": "application/json"}
+        self.model, self.system_prompt = model, system_prompt
+        self._client = client or httpx.Client(timeout=timeout_s)
+
+    def generate(self, question: str, hits: list[SearchHit]) -> Generated:
+        body = {
+            "systemInstruction": {"parts": [{"text": self.system_prompt}]},
+            "contents": [{"role": "user", "parts": [
+                {"text": f"[참고 자료]\n{format_context(hits)}\n\n[질문]\n{question}"}]}],
+            # 생각(thinking) 토큰도 출력 한도에 들어가는 모델이 있어 답변 길이보다 넉넉히 둔다.
+            "generationConfig": {"temperature": 0, "maxOutputTokens": 1024},
+        }
+        try:
+            resp = self._client.post(GEMINI_URL.format(model=self.model), headers=self._headers, json=body)
+        except httpx.HTTPError as exc:
+            raise GenerationError(f"AI 서버 연결 실패: {type(exc).__name__}") from exc
+        if resp.status_code != 200:
+            raise GenerationError(f"AI 서버 오류: HTTP {resp.status_code}")
+        try:
+            data = resp.json()
+        except ValueError as exc:
+            raise GenerationError("AI 응답을 해석할 수 없습니다.") from exc
+        candidates = data.get("candidates") or []
+        if not candidates:  # 안전 필터 등으로 답이 막힌 경우
+            reason = (data.get("promptFeedback") or {}).get("blockReason", "빈 응답")
+            raise GenerationError(f"AI가 답을 만들지 않았습니다: {reason}")
+        parts = (candidates[0].get("content") or {}).get("parts") or []
+        # thought=True 인 부분은 모델의 생각 요약이라 답변에서 뺀다.
+        text = "".join(p.get("text", "") for p in parts if not p.get("thought")).strip()
+        return parse_model_answer(text, len(hits))
+
+
 _CITE_RE = re.compile(r"\[(\d+)\]")
 
 
@@ -126,6 +170,9 @@ def build_generator(settings) -> Generator:  # settings: config.Settings
         prompt = load_prompt(settings.prompts_dir, settings.prompt_version)
         return AnthropicGenerator(settings.anthropic_api_key or "", settings.anthropic_model, prompt,
                                   settings.llm_timeout_s)
+    if settings.llm_provider == "gemini":
+        prompt = load_prompt(settings.prompts_dir, settings.prompt_version)
+        return GeminiGenerator(settings.gemini_api_key or "", settings.gemini_model, prompt, settings.llm_timeout_s)
     if settings.llm_provider in {"none", "extractive"}:
         return ExtractiveGenerator()
     raise ValueError(f"지원하지 않는 LLM_PROVIDER: {settings.llm_provider}")

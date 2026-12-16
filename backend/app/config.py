@@ -51,7 +51,10 @@ def _env_float(name: str, default: float) -> float:
 class Settings:
     """서비스 전체 설정. 테스트에서는 필요한 값만 바꿔 새로 만든다."""
 
+    # 저장소: sqlite(로컬 파일, 키 불필요) 또는 supabase(=postgres, 배포용. DATABASE_URL 필요)
+    db_backend: str = field(default_factory=lambda: (os.getenv("DB_BACKEND") or "sqlite").strip().lower())
     db_path: Path = field(default_factory=lambda: _resolve(os.getenv("DB_PATH") or str(ROOT_DIR / "var" / "app.db")))
+    database_url: str | None = field(default_factory=lambda: os.getenv("DATABASE_URL") or None)
     upload_dir: Path = field(default_factory=lambda: _resolve(os.getenv("UPLOAD_DIR") or str(ROOT_DIR / "var" / "uploads")))
     # 비워 두면 가상 학사 자료(data/sample_school)를 쓴다. 상대 경로는 저장소 최상위 기준이다.
     school_data_dir: Path | None = field(
@@ -64,6 +67,8 @@ class Settings:
     llm_provider: str = field(default_factory=lambda: (os.getenv("LLM_PROVIDER") or "none").lower())
     anthropic_api_key: str | None = field(default_factory=lambda: os.getenv("ANTHROPIC_API_KEY") or None)
     anthropic_model: str = field(default_factory=lambda: os.getenv("ANTHROPIC_MODEL") or "claude-sonnet-5-5")
+    gemini_api_key: str | None = field(default_factory=lambda: os.getenv("GEMINI_API_KEY") or None)
+    gemini_model: str = field(default_factory=lambda: os.getenv("GEMINI_MODEL") or "gemini-3.5-flash-lite")
     llm_timeout_s: float = field(default_factory=lambda: _env_float("LLM_TIMEOUT_S", 20.0))
 
     # 입력 제한 (교재 Day 3·7: 길이 제한은 화면과 서버 양쪽에서 확인)

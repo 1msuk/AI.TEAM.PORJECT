@@ -24,7 +24,7 @@ from .config import ROOT_DIR, Settings, load_settings
 from .llm import build_generator
 from .retriever import BM25Index
 from .service import NotFoundError, QAService, UserInputError
-from .store import Store
+from .store import open_store
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 WEB_DIR = ROOT_DIR / "frontend"
@@ -46,7 +46,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        store = Store(settings.db_path)
+        store = open_store(settings)
         service = QAService(settings, store, BM25Index(), build_generator(settings))
         if settings.school_data_dir and settings.school_data_dir.is_dir():
             added = service.ingest_school_dir(settings.school_data_dir)
