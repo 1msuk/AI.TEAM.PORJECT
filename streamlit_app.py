@@ -202,8 +202,12 @@ html, body, .stApp, .stMarkdown, button, input, textarea, [class*="st-"] { font-
 
 
 def esc(text: object) -> str:
-    """밖에서 들어온 글을 HTML로 그리기 전에 반드시 거친다 (스크립트 삽입 방지)."""
-    return html.escape(str(text), quote=True)
+    """밖에서 들어온 글을 HTML로 그리기 전에 반드시 거친다 (스크립트 삽입 방지).
+
+    st.markdown은 HTML 안의 글자도 마크다운으로 읽어 '_복학_'을 기울임으로 바꾸고 밑줄을 지운다
+    (파일명 '계명대_복학_자퇴_안내.pdf'가 '계명대복학자퇴안내.pdf'로 보이던 문제). 그래서 _ * 도 문자 코드로 바꾼다.
+    """
+    return html.escape(str(text), quote=True).replace("_", "&#95;").replace("*", "&#42;")
 
 
 @st.cache_resource(show_spinner="자료를 준비하는 중입니다...")
@@ -284,6 +288,11 @@ def pick_school(service: QAService, user: str) -> str | None:
         return None
     order = list(SCHOOL_NAMES)
     ordered = sorted(schools, key=lambda k: (k != DEFAULT_SCHOOL, order.index(k) if k in order else 99))
+    # 질문에서 학교를 알아들었으면("난 대가대야") 선택 상자를 그 학교로 바꾼다. 위젯을 그리기 전에만 바꿀 수 있다.
+    switched = st.session_state.pop("school_switch", None)
+    if switched in schools:
+        st.session_state["school"] = switched
+        st.session_state["school_prev"] = switched  # 방금 받은 답변은 지우지 않는다
     col, note_col = st.columns([1, 1.7], gap="large", vertical_alignment="center")
     with col:
         choice = st.selectbox("학교", ordered + [ALL_SCHOOLS], format_func=school_label, key="school",
@@ -307,8 +316,12 @@ def run_ask(service: QAService, user: str, question: str, scope: str, school: st
     st.session_state.pop("result", None)
     try:
         with st.spinner("자료에서 근거를 찾는 중입니다..."):
-            st.session_state["result"] = service.ask(user, question, scope, school)
+            result = service.ask(user, question, scope, school)
+            st.session_state["result"] = result
             st.session_state["asked"] = question.strip()
+        if result.get("school") and result["school"] != school:
+            st.session_state["school_switch"] = result["school"]
+            st.rerun()  # 선택 상자에 바뀐 학교를 보여 주기 위해 다시 그린다
     except UserInputError as exc:
         st.warning(str(exc))
 

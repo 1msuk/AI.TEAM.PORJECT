@@ -220,11 +220,14 @@ def parse_model_answer(text: str, n_hits: int) -> Generated:
     text = (text or "").strip()
     # 모델이 **[일반]** 처럼 꾸며서 보내도 알아보도록 앞쪽 마크다운 기호를 무시한다.
     head = _LEADING_MARKUP.sub("", text)
+    # 모델이 [일반]을 맨 앞이 아니라 끝이나 중간에 붙이는 경우도 있다 ("...물어보세요. [일반]").
+    if not head.startswith(GENERAL_TAG) and GENERAL_TAG in text and not _CITE_RE.search(text):
+        head = GENERAL_TAG + " " + text.replace(GENERAL_TAG, " ")
     if head.startswith(GENERAL_TAG):
         text = head
         text = re.sub(r"^\[일반\][*_`]*", GENERAL_TAG, text)
         # 일반 대화 답변: 근거가 없으므로 인용 번호를 지우고 found=False로 둔다.
-        clean = _strip_citations(text[len(GENERAL_TAG):])
+        clean = _strip_citations(text[len(GENERAL_TAG):].replace(GENERAL_TAG, " "))
         return Generated(clean, False, [], GENERAL) if clean else Generated("", False, [], NOT_FOUND)
     if not text or NOT_FOUND_TOKEN in text:
         return Generated("", False, [], NOT_FOUND)
