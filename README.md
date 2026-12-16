@@ -1,4 +1,4 @@
-# AI.TEAM.PORJECT · 근거형 학사 도우미
+# AI.TEAM.PROJECT · 근거형 학사 도우미
 
 클로드 링크 : https://claude.ai/share/515b1733-4bc1-4cfc-b7f3-ac80b2aabc1c
 
