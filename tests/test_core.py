@@ -175,3 +175,12 @@ def test_school_source_files_are_well_formed():
     assert docs, "원문 파일이 없습니다"
     for doc in docs:
         assert doc.meta["출처"].count("http") >= 1, f"{doc.name}: 출처 URL 필요"
+
+
+def test_synonyms_link_school_specific_terms():
+    from app.text import tokenize
+
+    # 학교마다 다르게 부르는 말(입영휴학, 제대)도 표준어 토큰(군휴학, 전역)을 함께 만든다.
+    assert "군휴학" in tokenize("입영휴학은 3년 이내이다")
+    assert "전역" in tokenize("제대하고 언제 복학해?", drop_stopwords=True)
+    assert "군휴학" not in tokenize("일반휴학 기간")
