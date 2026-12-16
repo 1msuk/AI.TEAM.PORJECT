@@ -6,8 +6,8 @@ FastAPI 서버(backend/app/main.py)와 같은 QAService를 직접 호출한다.
 검색·답변·저장 로직은 backend/app에만 두고, 이 파일은 화면만 맡는다.
 비밀 값은 코드에 쓰지 않고 Streamlit Secrets(환경변수)로만 받는다.
 
-디자인: 밝은 배경, 검정에 가까운 글자, 강조색은 보라색 하나. 크고 촘촘한 제목,
-번호를 붙인 패널(01·02·03), 얇은 선으로 나눈 목록. 색과 글꼴은 아래 CSS 맨 위 변수만 바꾸면 된다.
+디자인: frontend/index.html 리디자인 버전과 같은 톤. 남색(#1e40af) 강조 하나, Pretendard 글꼴,
+둥근 카드와 옅은 그림자, 그라데이션 히어로. 색은 아래 CSS 맨 위 --primary 만 바꾸면 된다.
 
 보안: 문서·질문·AI 답변처럼 밖에서 들어온 글은 html.escape()를 거친 뒤에만 HTML로 그린다.
 """
@@ -47,152 +47,145 @@ SCHOOL_NAMES = {  # 파일명 앞부분 -> 화면에 보일 정식 이름
 }
 DATA_CHECKED = "2026-12-16"  # data/schools/src 원문을 공식 홈페이지와 대조한 날짜
 # 학교마다 실제 자료로 답이 나오는 질문만 넣는다 (자료가 많은 대구가톨릭대는 규정 위주).
-FAQ_BY_SCHOOL: dict[str, list[str]] = {
+TAG_COLORS = {"학적": "orange", "수강": "blue", "일정": "violet", "장학": "green", "성적": "red"}
+FAQ_BY_SCHOOL: dict[str, list[tuple[str, str]]] = {
     "대구가톨릭대": [
-        "휴학은 최대 몇 학기까지 할 수 있어?",
-        "한 학기 최대 몇 학점 신청 가능해?",
-        "학사경고 기준이 뭐야?",
-        "수강포기는 몇 과목까지 돼?",
-        "기말고사 언제야?",
+        ("학적", "휴학은 최대 몇 학기까지 할 수 있어?"),
+        ("수강", "한 학기 최대 몇 학점 신청 가능해?"),
+        ("성적", "학사경고 기준이 뭐야?"),
+        ("수강", "수강포기는 몇 과목까지 돼?"),
+        ("일정", "기말고사 언제야?"),
     ],
-    "대구대": ["2학기 수강신청 언제야?", "2학기 기말고사 언제야?", "수강포기 신청기간 언제야?", "휴학 신청기간 언제야?"],
-    "경북대": ["2학기 수강신청 언제야?", "2학기 기말고사 언제야?", "1학기 중간고사 언제야?"],
-    "계명대": ["1학기 수강신청 언제야?", "1학기 수강정정 언제야?", "2학기 등록기간 언제야?"],
-    "영남대": ["2학기 수강정정 언제야?", "2학기 수강취소 언제야?"],
-    "금오공대": ["2학기 수강신청 언제야?", "2027학년도 1학기 수강신청 언제야?", "등록기간 언제야?"],
+    "대구대": [("수강", "2학기 수강신청 언제야?"), ("일정", "2학기 기말고사 언제야?"),
+              ("수강", "수강포기 신청기간 언제야?"), ("학적", "휴학 신청기간 언제야?")],
+    "경북대": [("수강", "2학기 수강신청 언제야?"), ("일정", "2학기 기말고사 언제야?"), ("일정", "1학기 중간고사 언제야?")],
+    "계명대": [("수강", "1학기 수강신청 언제야?"), ("수강", "1학기 수강정정 언제야?"), ("일정", "2학기 등록기간 언제야?")],
+    "영남대": [("수강", "2학기 수강정정 언제야?"), ("수강", "2학기 수강취소 언제야?")],
+    "금오공대": [("수강", "2학기 수강신청 언제야?"), ("수강", "2027학년도 1학기 수강신청 언제야?"), ("일정", "등록기간 언제야?")],
 }
-FAQ_DEFAULT = ["2학기 수강신청 언제야?", "2학기 기말고사 언제야?", "1학기 수강신청 언제야?"]
+FAQ_DEFAULT = [("수강", "2학기 수강신청 언제야?"), ("일정", "2학기 기말고사 언제야?"), ("수강", "1학기 수강신청 언제야?")]
 
 CSS = """
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
 <style>
+/* 1. 디자인 토큰: 테마 색은 --primary 만 바꾸면 전체가 바뀐다 */
 :root {
-  --ink: #0a0a0a; --muted: #6b6b6b; --line: #e6e4df; --paper: #fafaf9; --card: #ffffff;
-  --violet: #6d28d9; --violet-weak: #f1ebff; --ok: #15803d; --warn: #b45309;
-  --r-lg: 22px; --r-md: 16px; --r-sm: 12px; --soft-line: #e9e6e0;
-  --shadow: 0 1px 2px rgba(17,17,17,.04), 0 8px 24px rgba(17,17,17,.06);
-  --font: "Libre Franklin", "Pretendard", system-ui, -apple-system, "Noto Sans KR", sans-serif;
+  --bg: #f7f8fb; --card: #ffffff; --text: #0f172a; --muted: #64748b; --line: #e7eaf0;
+  --primary: #1e40af; --primary-dark: #172f80; --primary-weak: #eef2ff; --primary-line: #c7d2fe;
+  --accent-weak: #fff7e6; --ok: #15803d; --warn: #b45309; --bad: #b91c1c;
+  --radius: 16px; --radius-lg: 24px; --shadow: 0 1px 2px rgba(15,23,42,.04), 0 4px 16px rgba(15,23,42,.05);
+  --font: "Pretendard", system-ui, -apple-system, "Noto Sans KR", sans-serif;
 }
-html, body, [class*="css"], .stApp, .stMarkdown, button, input, textarea { font-family: var(--font) !important; }
-.stApp { background: var(--paper); color: var(--ink); }
+html, body, .stApp, .stMarkdown, button, input, textarea, [class*="st-"] { font-family: var(--font) !important; }
+.stApp { background: var(--bg); color: var(--text); -webkit-font-smoothing: antialiased; }
 #MainMenu, footer, [data-testid="stDecoration"] { visibility: hidden; }
-.block-container { max-width: 1120px; padding-top: 2.2rem; padding-bottom: 4rem; }
-
-/* 상단 바 */
-.topbar { display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--ink); padding-bottom:12px; margin-bottom:40px; font-size:13px; }
-.topbar .brand { font-weight:900; letter-spacing:-.02em; font-size:15px; }
-.topbar .brand span { color: var(--violet); }
-.topbar .meta { color: var(--muted); }
-
-/* 라벨: (01) 같은 번호 + 작은 대문자 느낌 */
-.label { font-size:12px; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color: var(--muted); }
-.label b { color: var(--violet); font-weight:700; }
-
-/* 히어로 */
-.stMarkdown h1.hero-title, h1.hero-title { font-size: clamp(46px, 6.6vw, 96px) !important; line-height: 1.0 !important; font-weight: 900 !important; letter-spacing: -.055em !important; margin: 14px 0 0 !important; padding: 0 !important; }
-.hero-title em { font-style: normal; color: var(--violet); }
-.hero-desc { font-size: 16px; line-height: 1.7; color: #3a3a3a; margin: 6px 0 22px; }
-.stats { display:grid; grid-template-columns: repeat(3, 1fr); border-top:1px solid var(--ink); }
-.stat { padding: 14px 0 4px; }
-.stat + .stat { border-left:1px solid var(--line); padding-left:16px; }
-.stat .num { font-size: 38px; font-weight: 800; letter-spacing: -.04em; line-height: 1; }
-.stat .cap { font-size: 12px; color: var(--muted); margin-top: 6px; }
-
-/* 기능 패널 01·02·03 */
-.panels { display:grid; grid-template-columns: repeat(3, 1fr); gap:14px; margin: 56px 0 8px; }
-.panel { padding: 24px 22px 24px; background: var(--card); min-height: 190px; display:flex; flex-direction:column; border:1px solid var(--soft-line); border-radius: var(--r-lg); box-shadow: var(--shadow); }
-.panel .no { font-size: 13px; font-weight:700; color: var(--muted); }
-.panel h3 { font-size: 26px; font-weight: 800; letter-spacing: -.04em; margin: 18px 0 8px; line-height:1.1; }
-.panel p { font-size: 14px; color: #444; line-height:1.6; margin:0 0 14px; flex:1; }
-.panel.dark { background: var(--ink); color: #fff; }
-.panel.dark p { color: #cfcfcf; } .panel.dark .no { color:#9a9a9a; }
-.pill { display:inline-block; width:max-content; font-size:11px; font-weight:700; letter-spacing:.04em; padding:4px 10px; border-radius:999px; border:1px solid currentColor; }
-.pill.live { color: var(--ok); } .pill.soon { color: #c4b5fd; }
-
-/* 진행 단계 */
-.steps { display:grid; grid-template-columns: repeat(4, 1fr); margin: 18px 0 56px; }
-.step { border-top: 3px solid var(--line); padding-top: 12px; padding-right: 14px; }
-.step.on { border-top-color: var(--violet); }
-.step .n { font-size: 12px; font-weight:700; color: var(--violet); }
-.step b { display:block; font-size: 17px; letter-spacing:-.02em; margin: 6px 0 4px; }
-.step span { font-size: 13px; color: var(--muted); line-height: 1.55; }
-
-/* 탭 (Streamlit 1.4x 이후 구조와 이전 구조 모두) */
-[data-testid="stTab"] p, .stTabs [data-baseweb="tab"] p { font-size: 18px !important; font-weight: 700 !important; letter-spacing: -.02em; }
-[data-testid="stTab"], .stTabs [data-baseweb="tab"] { padding: 10px 2px 12px !important; margin-right: 22px; color: var(--muted); }
-[data-testid="stTab"][aria-selected="true"], [data-testid="stTab"][data-selected], .stTabs [aria-selected="true"] { color: var(--ink) !important; }
-.react-aria-SelectionIndicator, .stTabs [data-baseweb="tab-highlight"] { background: var(--violet) !important; height: 3px !important; }
-.stTabs [data-baseweb="tab-list"], [role="tablist"] { border-bottom: 1px solid var(--ink); }
-.stTabs [data-baseweb="tab-panel"], [role="tabpanel"] { padding-top: 26px; }
-/* 질문 상자: 둥근 카드 안에 둥근 입력칸 */
-[data-testid="stForm"] { background:#fff; border:1px solid var(--soft-line) !important; border-radius: var(--r-lg) !important; padding: 18px 18px 10px !important; box-shadow: var(--shadow); }
-[data-testid="stTextInputRootElement"], [data-testid="stTextAreaRootElement"], .stTextInput [data-baseweb="input"], .stTextArea [data-baseweb="textarea"] { border-radius: var(--r-md) !important; border: 1.5px solid var(--soft-line) !important; background: #faf9f7 !important; transition: border-color .15s ease, box-shadow .15s ease, background .15s ease; overflow: hidden; }
-[data-testid="stTextInputRootElement"]:focus-within, [data-testid="stTextAreaRootElement"]:focus-within, .stTextInput [data-baseweb="input"]:focus-within, .stTextArea [data-baseweb="textarea"]:focus-within { border-color: #a78bfa !important; background:#fff !important; box-shadow: 0 0 0 4px var(--violet-weak) !important; }
-.stTextInput input, .stTextArea textarea { border: 0 !important; background: transparent !important; font-size: 16px !important; padding: 15px 16px !important; }
-.stTextInput input::placeholder { color: #a3a09a; }
+.block-container { max-width: 1080px; padding-top: 1.2rem; padding-bottom: 4rem; }
+/* 2. 헤더 */
+.topbar { display:flex; align-items:center; justify-content:space-between; gap:16px; padding: 8px 0 14px; border-bottom:1px solid var(--line); margin-bottom: 22px; }
+.brand { display:flex; align-items:center; gap:10px; }
+.logo { width:38px; height:38px; border-radius:11px; background: var(--primary); color:#fff; display:grid; place-items:center; }
+.brand strong { display:block; font-size:16px; font-weight:800; letter-spacing:-.02em; }
+.brand small { display:block; font-size:12px; color: var(--muted); }
+.top-badge { font-size:12px; font-weight:700; color: var(--primary); background: var(--primary-weak); border:1px solid #dbe3ff; padding:6px 12px; border-radius:999px; }
+/* 3. 히어로 */
+.hero { border-radius: var(--radius-lg); padding: 38px 34px 30px; margin-bottom: 18px; border:1px solid var(--line);
+  background: radial-gradient(120% 140% at 100% 0%, #dbe4ff 0%, transparent 55%), linear-gradient(180deg, #ffffff, #f3f6ff); }
+.eyebrow { display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:700; color: var(--primary); background:#fff; border:1px solid #dbe3ff; padding:5px 11px; border-radius:999px; }
+.stMarkdown h1.hero-title, h1.hero-title { margin: 16px 0 10px !important; padding:0 !important; font-size: clamp(28px, 5vw, 44px) !important; line-height:1.22 !important; font-weight:800 !important; letter-spacing:-.035em !important; color: var(--text); }
+.hero-title em { font-style:normal; color: var(--primary); }
+.hero p.desc { margin:0; max-width: 600px; color: var(--muted); font-size:15px; line-height:1.7; }
+.hero-stats { display:flex; gap:10px; flex-wrap:wrap; margin-top: 22px; }
+.hstat { background:#fff; border:1px solid var(--line); border-radius: 14px; padding: 10px 16px; min-width: 120px; box-shadow: var(--shadow); }
+.hstat b { display:block; font-size: 22px; font-weight:800; letter-spacing:-.02em; color: var(--text); }
+.hstat span { font-size:12px; color: var(--muted); }
+/* 4. 기능 카드 */
+.features { display:grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 0 0 26px; }
+.feature { background: var(--card); border:1px solid var(--line); border-radius: var(--radius); padding: 18px; box-shadow: var(--shadow); }
+.feature .ic { width:34px; height:34px; border-radius:10px; background: var(--primary-weak); color: var(--primary); display:grid; place-items:center; margin-bottom: 10px; }
+.feature h3 { margin: 0 0 4px; font-size: 16px; font-weight: 800; letter-spacing:-.02em; }
+.feature p { margin: 0 0 10px; font-size: 13px; color: var(--muted); line-height: 1.6; }
+.state { display:inline-block; font-size:11px; font-weight:700; padding:3px 8px; border-radius:6px; }
+.state.ok { color: var(--ok); background:#e9f8ee; } .state.soon { color: var(--warn); background: var(--accent-weak); }
+/* 5. 탭 (Streamlit 1.4x 이후 구조와 이전 구조 모두) */
+[role="tablist"], .stTabs [data-baseweb="tab-list"] { background:#eef1f6; padding:4px; border-radius: 14px; gap: 2px; border-bottom: 0 !important; width: max-content; max-width:100%; }
+[data-testid="stTab"], .stTabs [data-baseweb="tab"] { padding: 8px 18px !important; border-radius: 10px; margin:0 !important; color: var(--muted); }
+[data-testid="stTab"] p, .stTabs [data-baseweb="tab"] p { font-size: 14px !important; font-weight: 700 !important; }
+[data-testid="stTab"][aria-selected="true"], .stTabs [aria-selected="true"] { background:#fff !important; color: var(--primary) !important; box-shadow: 0 1px 3px rgba(15,23,42,.1); }
+.react-aria-SelectionIndicator, .stTabs [data-baseweb="tab-highlight"], .stTabs [data-baseweb="tab-border"] { display:none !important; }
+[role="tabpanel"], .stTabs [data-baseweb="tab-panel"] { padding-top: 22px; }
+/* 6. 카드 제목 */
+.card-title { display:flex; align-items:center; justify-content:space-between; gap:8px; margin: 0 0 10px; font-size: 15px; font-weight: 700; color: var(--text); }
+.card-title small { font-size: 12px; font-weight: 500; color: var(--muted); }
+/* 7. 입력 상자 (Streamlit 1.68 구조 + 이전 구조) */
+[data-testid="stForm"] { background: var(--card); border:1px solid var(--line) !important; border-radius: var(--radius) !important; padding: 16px 18px 8px !important; box-shadow: var(--shadow); }
+[data-testid="stTextInputRootElement"], [data-testid="stTextAreaRootElement"], .stTextInput [data-baseweb="input"] { border-radius: 12px !important; border: 1px solid var(--line) !important; background: #fbfcfe !important; transition: border-color .15s, box-shadow .15s; overflow:hidden; }
+[data-testid="stTextInputRootElement"]:focus-within, [data-testid="stTextAreaRootElement"]:focus-within, .stTextInput [data-baseweb="input"]:focus-within { border-color: var(--primary) !important; box-shadow: 0 0 0 4px var(--primary-weak) !important; background:#fff !important; }
+.stTextInput input, .stTextArea textarea { border:0 !important; background: transparent !important; font-size: 15px !important; padding: 14px !important; }
 [data-testid="InputInstructions"] { display:none; }
-/* 학교 선택 상자 */
-.stSelectbox .react-aria-ComboBox > div, .stSelectbox [data-baseweb="select"] > div { border-radius: var(--r-md) !important; border: 1.5px solid var(--soft-line) !important; background:#fff !important; min-height: 46px; font-weight:600; }
-.stSelectbox .react-aria-ComboBox > div:focus-within, .stSelectbox [data-baseweb="select"] > div:focus-within { border-color:#a78bfa !important; box-shadow: 0 0 0 4px var(--violet-weak) !important; }
-/* 자료 범위 라디오를 둥근 칩처럼 */
-.stRadio [role="radiogroup"] { gap: 6px; flex-wrap: wrap; }
-.stRadio [role="radiogroup"] label { background:#f4f2ee; border-radius:999px; padding: 6px 14px 6px 10px; margin:0 !important; }
-.stRadio [role="radiogroup"] label:has(input:checked) { background: var(--violet-weak); color: var(--violet); }
-.stRadio [role="radiogroup"] label p { font-size: 14px; font-weight: 600; }
-.stButton button, .stFormSubmitButton button, .stDownloadButton button {
-  border-radius: 999px; font-weight: 700; letter-spacing: -.01em; border: 1.5px solid var(--soft-line); background: #fff; color: var(--ink); padding: .5rem 1.25rem; transition: background .15s ease, color .15s ease, transform .1s ease; }
-.stFormSubmitButton button[kind="primaryFormSubmit"], .stButton button[kind="primary"] { background: var(--ink); color:#fff; border-color: var(--ink); min-height: 46px; }
-.stFormSubmitButton button:hover, .stButton button:hover { background: var(--violet); color:#fff; border-color: var(--violet); }
-.stFormSubmitButton button:active, .stButton button:active { transform: scale(.98); }
-/* 자주 묻는 질문 버튼을 목록처럼 */
-[class*="st-key-faq_"] .stButton button { justify-content:flex-start !important; width:100%; text-align:left; border-radius: var(--r-md); border:1px solid var(--soft-line); background:#fff; padding: 13px 16px; font-weight:600; box-shadow: 0 1px 2px rgba(17,17,17,.04); }
-[class*="st-key-faq_"] .stButton button:hover { background: var(--violet-weak); color: var(--violet); border-color: #ddd0fb; }
-
-/* 답변 */
-.q-echo { font-size: 13px; color: var(--muted); margin: 8px 0 6px; }
-.q-echo b { color: var(--ink); }
-.answer { background: #fff; border: 1px solid var(--soft-line); border-left: 6px solid var(--violet); border-radius: var(--r-lg); box-shadow: var(--shadow); padding: 22px 24px; font-size: 17px; line-height: 1.7; letter-spacing:-.01em; }
-.answer.miss { border-left-color: var(--warn); color: #5b3a10; }
-.src { display:grid; grid-template-columns: 44px 1fr; gap: 10px; background:#fff; border:1px solid var(--soft-line); border-radius: var(--r-md); padding: 14px 16px; margin-top: 10px; }
-.src .i { font-weight:800; color: var(--violet); font-size: 14px; }
-.src .f { font-weight:700; font-size: 14px; }
-.src .f small { color: var(--muted); font-weight:600; margin-left:6px; }
-.src .x { font-size: 13px; color:#444; margin-top:4px; line-height:1.6; }
-.meta-line { font-size:12px; color: var(--muted); margin: 10px 0 4px; }
-.empty { border:1.5px dashed #d9d5cd; border-radius: var(--r-lg); background:#fff; padding: 36px 20px; text-align:center; color: var(--muted); font-size:14px; }
-
-/* 사이드 상자 */
-[class*="st-key-faq_"] { margin-bottom: -6px; width: 100% !important; }
-[class*="st-key-faq_"] .stButton, [class*="st-key-faq_"] .stButton > div, [class*="st-key-faq_"] .stTooltipHoverTarget, [class*="st-key-faq_"] .stButton button { width: 100% !important; }
-[class*="st-key-faq_"] .stButton button p { font-size: 15px; }
+.stSelectbox .react-aria-ComboBox > div, .stSelectbox [data-baseweb="select"] > div { border-radius: 12px !important; border:1px solid var(--line) !important; background:#fff !important; min-height: 46px; font-weight: 700; box-shadow: var(--shadow); }
+.stSelectbox .react-aria-ComboBox > div:focus-within { border-color: var(--primary) !important; box-shadow: 0 0 0 4px var(--primary-weak) !important; }
+/* 자료 범위: 세그먼트 버튼 */
+.stRadio [role="radiogroup"] { background:#f1f5f9; padding:4px; border-radius:12px; gap:2px; width:max-content; max-width:100%; flex-wrap:wrap; }
+.stRadio [role="radiogroup"] label { border-radius: 9px; padding: 6px 12px; margin:0 !important; }
+.stRadio [role="radiogroup"] label:has(input:checked) { background:#fff; box-shadow: 0 1px 3px rgba(15,23,42,.1); }
+.stRadio [role="radiogroup"] label:has(input:checked) p { color: var(--primary); }
+.stRadio [role="radiogroup"] label p { font-size: 13px; font-weight: 600; color: var(--muted); }
+/* 버튼 */
+.stButton button, .stFormSubmitButton button, .stDownloadButton button { border-radius: 12px; font-weight: 700; border: 1px solid var(--line); background:#fff; color: var(--text); min-height: 42px; transition: background .15s, transform .05s; }
+.stButton button:hover, .stFormSubmitButton button:hover { background:#f8fafc; border-color: var(--primary-line); color: var(--primary); }
+.stFormSubmitButton button[kind="primaryFormSubmit"], .stButton button[kind="primary"] { background: var(--primary); color:#fff; border-color: var(--primary); min-height: 46px; }
+.stFormSubmitButton button[kind="primaryFormSubmit"]:hover, .stButton button[kind="primary"]:hover { background: var(--primary-dark); color:#fff; }
+.stButton button:active, .stFormSubmitButton button:active { transform: translateY(1px); }
+/* 8. 많이 묻는 질문 (태그 + 질문 + 화살표 목록) */
+.st-key-faq { background: var(--card); border:1px solid var(--line); border-radius: var(--radius); padding: 16px 14px 8px; box-shadow: var(--shadow); gap: 0 !important; }
+[class*="st-key-faq_"], [class*="st-key-faq_"] .stButton, [class*="st-key-faq_"] .stButton > div, [class*="st-key-faq_"] .stTooltipHoverTarget, [class*="st-key-faq_"] .stButton button { width: 100% !important; }
+[class*="st-key-faq_"] .stButton button { justify-content:flex-start !important; text-align:left; border:0; border-top: 1px solid var(--line); border-radius: 0; background: transparent; padding: 11px 2px; min-height: 0; font-weight: 500; box-shadow:none; }
+.st-key-faq_1 .stButton button { border-top: 0; }
+[class*="st-key-faq_"] .stButton button:hover { background: transparent; color: var(--primary); }
 [class*="st-key-faq_"] .stButton button > div { justify-content:flex-start !important; width:100%; }
-[class*="st-key-faq_"] .stButton button p { text-align:left; }
-.tip { background: var(--ink); color:#fff; padding: 20px 22px; margin-top: 24px; border-radius: var(--r-lg); }
-.tip .label { color:#bdbdbd; } .tip h4 { margin: 8px 0 6px; font-size: 18px; letter-spacing:-.02em; }
-.tip p { margin:0; font-size:13px; color:#d6d6d6; line-height:1.6; }
-
-/* 자료 목록 */
-.doc { display:grid; grid-template-columns: 1fr auto; align-items:center; border-bottom:1px solid var(--line); padding: 12px 0; }
-.doc .name { font-weight:700; font-size: 15px; letter-spacing:-.01em; }
-.doc .sub { font-size: 12px; color: var(--muted); margin-top:2px; }
-.chip { font-size:11px; font-weight:700; padding:3px 9px; border-radius:999px; background: var(--violet-weak); color: var(--violet); margin-left:8px; }
-.chip.gray { background:#efede8; color:#555; }
-.school-note { font-size:12.5px; color: var(--muted); margin: 8px 2px 0; line-height:1.6; }
-.school-note b { color: var(--ink); }
-
-/* 대시보드 숫자 */
-[data-testid="stMetric"] { background:#fff; border:1px solid var(--soft-line); border-radius: var(--r-lg); box-shadow: var(--shadow); padding: 16px 18px; }
-[data-testid="stMetricValue"] { font-size: 34px !important; font-weight: 800 !important; letter-spacing: -.04em; }
-[data-testid="stMetricLabel"] p { font-size: 12px !important; font-weight:700 !important; letter-spacing:.06em; text-transform: uppercase; color: var(--muted) !important; }
-
-.foot { margin-top: 64px; border-top:1px solid var(--ink); padding-top: 14px; display:flex; justify-content:space-between; gap:16px; font-size:12px; color: var(--muted); flex-wrap:wrap; }
-
+[class*="st-key-faq_"] .stButton button p { font-size: 14px; text-align:left; }
+[class*="st-key-faq_"] .stButton button [data-testid="stMarkdownContainer"], [class*="st-key-faq_"] .stButton button p { width: 100%; }
+[class*="st-key-faq_"] .stButton button p::after { content: "›"; float:right; color:#cbd5e1; font-size: 18px; line-height: 1; }
+[class*="st-key-faq_"] .stButton button:hover p::after { color: var(--primary); }
+/* TIP 상자 */
+.tip { background: var(--accent-weak); border:1px solid #fde3b0; border-radius: var(--radius); padding: 16px 18px; margin-top: 14px; }
+.tip b { font-size: 12px; color: var(--warn); letter-spacing:.04em; }
+.tip h4 { margin: 6px 0 4px; font-size: 15px; font-weight: 700; }
+.tip p { margin:0; font-size: 13px; color: #78530f; line-height: 1.6; }
+.stMarkdown p.disclaimer, .disclaimer { font-size: 12px !important; color: var(--muted); line-height: 1.6; margin: 12px 4px 0; }
+/* 9. 질문 말풍선 / 답변 / 근거 */
+.empty { text-align:center; color: var(--muted); font-size: 14px; padding: 34px 16px; border: 1.5px dashed var(--line); border-radius: var(--radius); background:#fff; margin-top: 14px; }
+.msg-q { text-align:right; margin: 18px 0 8px; }
+.msg-q span { display:inline-block; background: var(--primary); color:#fff; padding: 10px 14px; border-radius: 16px 16px 4px 16px; max-width: 85%; text-align:left; line-height:1.5; font-size: 14px; }
+.answer-card { background: var(--card); border:1px solid var(--line); border-radius: var(--radius); padding: 18px; box-shadow: var(--shadow); }
+.answer { line-height: 1.75; font-size: 15px; white-space: pre-wrap; }
+.answer.miss { color: var(--warn); background: var(--accent-weak); border-radius: 10px; padding: 10px 12px; }
+.source { border:1px solid var(--line); border-left: 3px solid var(--primary); background:#fafbff; border-radius: 10px; padding: 10px 12px; margin-top: 10px; font-size: 13px; }
+.source b { display:block; margin-bottom: 3px; color: var(--primary); }
+.source small { color: var(--muted); line-height: 1.5; }
+.meta { font-size: 11px; color: var(--muted); margin-top: 10px; }
+.school-note { font-size: 12.5px; color: var(--muted); line-height: 1.6; }
+.school-note b { color: var(--text); }
+/* 10. 내 자료 */
+.doc { display:flex; align-items:center; gap:10px; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.doc-icon { width:34px; height:34px; border-radius:9px; background:#fef2f2; color:#dc2626; display:grid; place-items:center; font-size:10px; font-weight:800; flex-shrink:0; }
+.doc .fname { font-weight: 600; display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.badge { font-size: 11px; padding: 2px 7px; border-radius: 6px; background:#f1f5f9; color: var(--muted); margin-right: 4px; }
+.badge.school { background: var(--primary-weak); color: var(--primary); }
+[data-testid="stFileUploaderDropzone"] { border: 1.5px dashed var(--primary-line) !important; background:#fafbff !important; border-radius: 14px !important; }
+[data-testid="stProgress"] > div > div > div > div { background: var(--primary) !important; }
+/* 11. 대시보드 */
+[data-testid="stMetric"] { background:#fff; border:1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 16px; }
+[data-testid="stMetricValue"] { font-size: 28px !important; font-weight: 800 !important; letter-spacing:-.02em; }
+[data-testid="stMetricLabel"] p { font-size: 12px !important; font-weight: 600 !important; color: var(--muted) !important; }
+/* 12. 푸터 */
+.foot { margin-top: 56px; border-top:1px solid var(--line); padding-top: 18px; display:flex; justify-content:space-between; gap: 20px; flex-wrap: wrap; }
+.foot strong { font-size: 14px; }
+.foot p { margin: 6px 0 0; font-size: 12px; color: var(--muted); max-width: 520px; line-height: 1.6; }
 @media (max-width: 760px) {
-  .panels, .steps { grid-template-columns: 1fr; }
-  .step { margin-bottom: 14px; }
-  .stats .num { font-size: 30px; }
+  .features { grid-template-columns: 1fr; }
+  .hero { padding: 26px 20px; border-radius: 20px; }
+  .top-badge { display:none; }
 }
 </style>
 """
@@ -221,53 +214,48 @@ def current_user() -> str:
 
 
 # ---------------------------------------------------------------- 상단 · 소개
+ICON_BOOK = ('<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" '
+             'stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5V5a2 2 0 0 1 2-2h12v16H6a2 2 0 0 0-2 2.5Z"/>'
+             '<path d="M9 8h5M9 12h4"/></svg>')
+ICON_CHECK = ('<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" '
+              'stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>')
+ICON_CHAT = ('<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" '
+             'stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>')
+ICON_FILE = ('<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" '
+             'stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>'
+             '<path d="M14 2v6h6"/></svg>')
+ICON_LIST = ('<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" '
+             'stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>')
+
+
+# ---------------------------------------------------------------- 상단 · 소개
 def render_intro(service: QAService, user: str) -> None:
     stats = service.store.stats()
-    docs = service.store.list_documents(user)
+    school_docs = [d for d in service.store.list_documents(user) if d.scope == "school"]
+    n_schools = len(service.schools()) or 1
     found = stats["found_rate"]
     st.markdown(
-        '<div class="topbar"><div class="brand">학사<span>.</span>근거봇</div>'
-        '<div class="meta">AI 프로덕트 과정 팀 프로젝트 · 근거형 문서 질의응답</div></div>',
-        unsafe_allow_html=True,
-    )
-    left, right = st.columns([1.35, 1], gap="large")
-    with left:
-        st.markdown(
-            '<div class="label"><b>(00)</b> 학사 규정 RAG 챗봇</div>'
-            '<h1 class="hero-title">학사 규정,<br>근거까지<br><em>한 번에.</em></h1>',
-            unsafe_allow_html=True,
-        )
-    with right:
-        st.markdown(
-            '<div style="height:28px"></div>'
-            '<p class="hero-desc">학칙·장학 안내·학사일정 PDF 안에서만 답하고, '
-            '답마다 <b>파일명과 쪽 번호</b>를 함께 보여 줍니다. 자료에 없으면 지어내지 않고 '
-            '담당 부서를 안내합니다.</p>'
-            '<div class="stats">'
-            f'<div class="stat"><div class="num">{len(docs)}</div><div class="cap">등록된 자료</div></div>'
-            f'<div class="stat"><div class="num">{stats["questions"]}</div><div class="cap">누적 질문</div></div>'
-            f'<div class="stat"><div class="num">{"-" if found is None else f"{found:.0%}"}</div>'
-            '<div class="cap">답변 성공률</div></div></div>',
-            unsafe_allow_html=True,
-        )
-
-    st.markdown(
-        '<div class="panels">'
-        '<div class="panel"><div class="no">01</div><h3>학사 Q&amp;A</h3>'
-        '<p>학칙·장학·학사일정을 근거로 답합니다. 근거 문장과 쪽 번호를 함께 보여 줍니다.</p>'
-        '<span class="pill live">● 운영 중</span></div>'
-        '<div class="panel"><div class="no">02</div><h3>내 PDF 질문</h3>'
-        '<p>강의계획서·과제 안내를 올리고 그 파일 안에서만 질문합니다. 내 자료는 나만 봅니다.</p>'
-        '<span class="pill live">● 운영 중</span></div>'
-        '<div class="panel dark"><div class="no">03</div><h3>성적표 대조</h3>'
-        '<p>성적표와 졸업요건을 비교해 부족한 학점을 계산합니다. 계산은 코드, 설명은 AI.</p>'
-        '<span class="pill soon">준비 중</span></div>'
-        '</div>'
-        '<div class="steps">'
-        '<div class="step on"><div class="n">STEP 1</div><b>질문</b><span>평소 말투 그대로, 300자 이내</span></div>'
-        '<div class="step on"><div class="n">STEP 2</div><b>근거 검색</b><span>볼 수 있는 자료에서 관련 조각만</span></div>'
-        '<div class="step on"><div class="n">STEP 3</div><b>답변</b><span>자료 문장으로, 출처와 함께</span></div>'
-        '<div class="step"><div class="n">STEP 4</div><b>검증</b><span>숫자·문장이 근거에 있는지 (실험)</span></div>'
+        '<div class="topbar"><div class="brand">'
+        f'<span class="logo">{ICON_BOOK}</span>'
+        '<span><strong>근거형 학사 도우미</strong><small>학교 자료 · 내 PDF 기반 질의응답</small></span></div>'
+        f'<span class="top-badge">대구·경북 {n_schools}개 대학 자료</span></div>'
+        '<div class="hero">'
+        f'<span class="eyebrow">{ICON_CHECK} 근거 파일과 쪽 번호까지 함께 보여 드려요</span>'
+        '<h1 class="hero-title">헷갈리는 학사 정보,<br><em>자료에서 바로</em> 찾기.</h1>'
+        '<p class="desc">휴학, 수강신청, 장학금처럼 자주 묻는 내용을 학교 공식 자료와 내가 올린 PDF 안에서만 찾아 답합니다. '
+        '자료에 없으면 지어내지 않고 "찾지 못함"으로 안내합니다.</p>'
+        '<div class="hero-stats">'
+        f'<div class="hstat"><b>{len(school_docs)}</b><span>학교 자료</span></div>'
+        f'<div class="hstat"><b>{stats["questions"]}</b><span>누적 질문</span></div>'
+        f'<div class="hstat"><b>{"-" if found is None else f"{found:.0%}"}</b><span>답변 성공률</span></div>'
+        '</div></div>'
+        '<div class="features">'
+        f'<div class="feature"><div class="ic">{ICON_CHAT}</div><h3>학사 Q&amp;A</h3>'
+        '<p>학교를 고르면 그 학교의 휴학·수강·장학·일정 자료에서만 답합니다.</p><span class="state ok">운영 중</span></div>'
+        f'<div class="feature"><div class="ic">{ICON_FILE}</div><h3>내 PDF 질문</h3>'
+        '<p>강의계획서·공지 PDF를 올리고 그 파일 안에서만 질문합니다. 내 자료는 나만 봅니다.</p><span class="state ok">운영 중</span></div>'
+        f'<div class="feature"><div class="ic">{ICON_LIST}</div><h3>성적표 대조</h3>'
+        '<p>성적표와 졸업요건을 비교해 부족한 학점을 계산합니다. 계산은 코드, 설명은 AI.</p><span class="state soon">준비 중</span></div>'
         '</div>',
         unsafe_allow_html=True,
     )
@@ -283,20 +271,19 @@ def pick_school(service: QAService, user: str) -> str | None:
     schools = service.schools()
     if not schools:
         return None
-    ordered = sorted(schools, key=lambda k: (k != DEFAULT_SCHOOL, list(SCHOOL_NAMES).index(k) if k in SCHOOL_NAMES else 99))
-    options = ordered + [ALL_SCHOOLS]
-    col, note_col = st.columns([1, 1.6], gap="large")
+    order = list(SCHOOL_NAMES)
+    ordered = sorted(schools, key=lambda k: (k != DEFAULT_SCHOOL, order.index(k) if k in order else 99))
+    col, note_col = st.columns([1, 1.7], gap="large", vertical_alignment="center")
     with col:
-        st.markdown('<div class="label"><b>(00)</b> 학교 선택</div>', unsafe_allow_html=True)
-        choice = st.selectbox("학교", options, format_func=school_label, key="school", label_visibility="collapsed")
+        choice = st.selectbox("학교", ordered + [ALL_SCHOOLS], format_func=school_label, key="school",
+                              label_visibility="collapsed")
     docs = [d for d in service.store.list_documents(user) if d.scope == "school"]
     if choice != ALL_SCHOOLS:
         docs = [d for d in docs if d.filename.startswith(f"{choice}_")]
-    names = ", ".join(esc(d.filename.split("_", 1)[1].removesuffix(".pdf").replace("_", " ")) for d in docs[:6])
     with note_col:
         st.markdown(
-            f'<div style="height:22px"></div><div class="school-note"><b>{esc(school_label(choice))}</b> 자료 {len(docs)}종'
-            f'{" · " + names if choice != ALL_SCHOOLS else ""}<br>각 대학 공식 홈페이지에서 {DATA_CHECKED}에 확인한 내용입니다.</div>',
+            f'<div class="school-note"><b>{esc(school_label(choice))}</b> 자료 {len(docs)}종을 기준으로 답합니다. '
+            f'각 대학 공식 홈페이지에서 {DATA_CHECKED}에 확인한 내용입니다.</div>',
             unsafe_allow_html=True,
         )
     if st.session_state.get("school_prev") not in (None, choice):
@@ -317,32 +304,37 @@ def run_ask(service: QAService, user: str, question: str, scope: str, school: st
 
 def render_ask(service: QAService, user: str) -> None:
     school = pick_school(service, user)
-    main_col, side_col = st.columns([1.6, 1], gap="large")
+    main_col, side_col = st.columns([1.75, 1], gap="large")
 
     with side_col:
-        st.markdown('<div class="label"><b>(FAQ)</b> 많이 묻는 질문</div>', unsafe_allow_html=True)
-        with st.container(key="faq"):  # .st-key-faq 로 이 목록의 버튼만 스타일 적용
-            for i, question in enumerate(FAQ_BY_SCHOOL.get(school or "", FAQ_DEFAULT), start=1):
-                if st.button(f"{i:02d}　{question}", key=f"faq_{i}"):
+        st.markdown('<div class="card-title">많이 묻는 질문 <small>누르면 바로 질문</small></div>',
+                    unsafe_allow_html=True)
+        with st.container(key="faq"):  # .st-key-faq 로 이 목록만 카드 스타일 적용
+            for i, (tag, question) in enumerate(FAQ_BY_SCHOOL.get(school or "", FAQ_DEFAULT), start=1):
+                color = TAG_COLORS.get(tag, "blue")
+                if st.button(f":{color}-background[{tag}]　{question}", key=f"faq_{i}"):
                     st.session_state["pending"] = question
         st.markdown(
-            '<div class="tip"><div class="label">TIP</div><h4>질문은 구체적으로</h4>'
-            '<p>"장학금" 대신 "학과 장학금 성적 기준"처럼 물으면 근거를 더 정확히 찾습니다. '
-            '답은 참고용이며, 최종 확인은 학과 사무실에서 해 주세요.</p></div>',
+            '<div class="tip"><b>TIP</b><h4>학교와 범위를 먼저 골라 보세요</h4>'
+            '<p>위에서 학교를 고르면 그 학교 자료만 찾습니다. 강의계획서 같은 PDF를 올린 뒤 범위를 '
+            '"내 자료"로 바꾸면 그 파일 안에서만 답해요.</p></div>'
+            '<p class="disclaimer">등록금 납부, 신청 마감처럼 중요한 일정은 학교 공지에서 한 번 더 확인하세요.</p>',
             unsafe_allow_html=True,
         )
 
     with main_col:
-        st.markdown('<div class="label"><b>(01)</b> 질문하기</div>', unsafe_allow_html=True)
+        st.markdown('<div class="card-title">무엇이 궁금한가요? <small>Enter로 전송</small></div>',
+                    unsafe_allow_html=True)
         with st.form("ask_form"):
-            question = st.text_input("질문", max_chars=service.settings.max_question_chars,
-                                     placeholder="궁금한 학사 규정을 물어보세요. 예: 휴학은 최대 몇 학기까지 할 수 있어?", label_visibility="collapsed")
-            scope_col, button_col = st.columns([3, 1])
-            with scope_col:
-                scope = st.radio("자료 범위", list(SCOPE_LABELS), format_func=SCOPE_LABELS.get,
-                                 horizontal=True, label_visibility="collapsed")
+            scope = st.radio("자료 범위", list(SCOPE_LABELS), format_func=SCOPE_LABELS.get,
+                             horizontal=True, label_visibility="collapsed")
+            input_col, button_col = st.columns([4, 1], vertical_alignment="center")
+            with input_col:
+                question = st.text_input("질문", max_chars=service.settings.max_question_chars,
+                                         placeholder="예) 휴학은 최대 몇 학기까지 할 수 있어?",
+                                         label_visibility="collapsed")
             with button_col:
-                submitted = st.form_submit_button("질문하기 →", type="primary", width="stretch")
+                submitted = st.form_submit_button("질문", type="primary", width="stretch")
 
         pending = st.session_state.pop("pending", None)
         if submitted:
@@ -352,7 +344,7 @@ def render_ask(service: QAService, user: str) -> None:
 
         result = st.session_state.get("result")
         if not result:
-            st.markdown('<div class="empty">오른쪽 질문을 누르거나 직접 입력해 보세요.<br>'
+            st.markdown('<div class="empty">아직 질문이 없어요. 오른쪽(모바일은 아래) 많이 묻는 질문을 눌러 시작해 보세요.<br>'
                         '답과 함께 근거 파일·쪽 번호가 여기에 나옵니다.</div>', unsafe_allow_html=True)
             return
         render_result(service, user, result)
@@ -360,21 +352,18 @@ def render_ask(service: QAService, user: str) -> None:
 
 def render_result(service: QAService, user: str, result: dict) -> None:
     asked = st.session_state.get("asked", "")
-    st.markdown(f'<div class="q-echo">Q. <b>{esc(asked)}</b></div>', unsafe_allow_html=True)
     css_class = "answer" if result["found"] else "answer miss"
-    st.markdown(f'<div class="{css_class}">{esc(result["answer"])}</div>', unsafe_allow_html=True)
-
-    if result["sources"]:
-        rows = "".join(
-            f'<div class="src"><div class="i">[{i}]</div><div>'
-            f'<div class="f">{esc(s["file"])}<small>p.{esc(s["page"])}</small></div>'
-            f'<div class="x">{esc(s["excerpt"])}</div></div></div>'
-            for i, s in enumerate(result["sources"], start=1)
-        )
-        st.markdown(f'<div style="margin-top:18px" class="label"><b>(근거)</b> 출처</div>{rows}',
-                    unsafe_allow_html=True)
-    st.markdown(f'<div class="meta-line">응답 {result["latency_ms"]}ms · 프롬프트 {esc(result["prompt_version"])}'
-                f' · 기록 #{result["log_id"]}</div>', unsafe_allow_html=True)
+    sources = "".join(
+        f'<div class="source"><b>{esc(s["file"])} · {esc(s["page"])}쪽</b><small>{esc(s["excerpt"])}</small></div>'
+        for s in result["sources"]
+    )
+    st.markdown(
+        f'<div class="msg-q"><span>{esc(asked)}</span></div>'
+        f'<div class="answer-card"><div class="{css_class}">{esc(result["answer"])}</div>{sources}'
+        f'<div class="meta">{result["latency_ms"] / 1000:.2f}초 · 프롬프트 {esc(result["prompt_version"])}'
+        f' · 기록 #{result["log_id"]}</div></div>',
+        unsafe_allow_html=True,
+    )
     render_feedback(service, user, result["log_id"])
 
 
@@ -405,7 +394,7 @@ def render_documents(service: QAService, user: str) -> None:
 
     up_col, list_col = st.columns([1, 1.4], gap="large")
     with up_col:
-        st.markdown('<div class="label"><b>(02)</b> PDF 올리기</div>', unsafe_allow_html=True)
+        st.markdown('<div class="card-title">PDF 올리기 <small>텍스트가 있는 PDF</small></div>', unsafe_allow_html=True)
         st.progress(len(mine) / limits.max_files_per_user,
                     text=f"내 자료 {len(mine)} / {limits.max_files_per_user}개")
         with st.form("upload_form", clear_on_submit=True):
@@ -424,12 +413,14 @@ def render_documents(service: QAService, user: str) -> None:
                    "새로고침하면 새 사용자로 바뀌어 올린 자료가 보이지 않습니다. 개인정보가 든 파일은 올리지 마세요.")
 
     with list_col:
-        st.markdown(f'<div class="label"><b>(목록)</b> 자료 {len(docs)}개</div>', unsafe_allow_html=True)
+        st.markdown(f'<div class="card-title">자료 목록 <small>{len(docs)}개</small></div>', unsafe_allow_html=True)
         for doc in docs:
             name_col, action_col = st.columns([5, 1])
-            chip = '<span class="chip gray">학교</span>' if doc.scope == "school" else '<span class="chip">내 자료</span>'
-            name_col.markdown(f'<div class="doc"><div><div class="name">{esc(doc.filename)}{chip}</div>'
-                              f'<div class="sub">{doc.pages}쪽</div></div></div>', unsafe_allow_html=True)
+            badge = ('<span class="badge school">학교 자료</span>' if doc.scope == "school"
+                     else '<span class="badge">내 자료</span>')
+            name_col.markdown(f'<div class="doc"><span class="doc-icon">PDF</span><div style="min-width:0">'
+                              f'<span class="fname" title="{esc(doc.filename)}">{esc(doc.filename)}</span>'
+                              f'{badge}<span class="badge">{doc.pages}쪽</span></div></div>', unsafe_allow_html=True)
             if doc.scope == "user" and action_col.button("삭제", key=f"delete_{doc.id}"):
                 try:
                     service.delete(user, doc.id)
@@ -446,25 +437,25 @@ def render_stats(service: QAService) -> None:
     def percent(value: float | None) -> str:
         return "-" if value is None else f"{value:.0%}"
 
-    st.markdown('<div class="label"><b>(03)</b> 운영 지표</div>', unsafe_allow_html=True)
+    st.markdown('<div class="card-title">서비스 품질 지표 <small>질문 수, 응답 속도, 만족도</small></div>', unsafe_allow_html=True)
     columns = st.columns(4)
     columns[0].metric("질문 수", stats["questions"])
     columns[1].metric("평균 응답", f"{stats['avg_latency_ms']}ms")
     columns[2].metric("도움이 됨", percent(stats["helpful_rate"]))
     columns[3].metric("찾지 못함", percent(stats["not_found_rate"]))
     if stats["daily"]:
-        st.markdown('<div class="label" style="margin-top:28px"><b>(추이)</b> 날짜별 질문 수</div>',
+        st.markdown('<div class="card-title" style="margin-top:24px">날짜별 질문 수</div>',
                     unsafe_allow_html=True)
-        st.bar_chart(stats["daily"], x="date", y="questions", x_label="날짜", y_label="질문 수", color="#6d28d9", height=240)
+        st.bar_chart(stats["daily"], x="date", y="questions", x_label="날짜", y_label="질문 수", color="#1e40af", height=240)
     if stats["by_prompt_version"]:
-        st.markdown('<div class="label" style="margin-top:20px"><b>(비교)</b> 프롬프트 버전별</div>',
+        st.markdown('<div class="card-title" style="margin-top:18px">프롬프트 버전별 비교</div>',
                     unsafe_allow_html=True)
         st.dataframe(stats["by_prompt_version"], hide_index=True, width="stretch")
     st.caption("표본이 적을 때는 비율을 조심해서 해석하세요. 질문 원문은 대시보드에 표시하지 않습니다.")
 
 
 def main() -> None:
-    st.set_page_config(page_title="학사.근거봇 · 근거형 문서 질의응답", page_icon="📄", layout="wide")
+    st.set_page_config(page_title="근거형 학사 도우미", page_icon="📄", layout="wide")
     # 빈 줄이 있으면 Streamlit이 마크다운 문단으로 끊어 읽어 <style>이 깨지므로 빈 줄을 뺀다.
     st.markdown("\n".join(line for line in CSS.splitlines() if line.strip()), unsafe_allow_html=True)
     try:
@@ -484,8 +475,10 @@ def main() -> None:
     with stats_tab:
         render_stats(service)
     st.markdown(
-        '<div class="foot"><span>학교 자료는 각 대학 공식 홈페이지 내용을 옮긴 것입니다(확인일 2026-12-16). 학사 기준은 바뀔 수 있습니다.</span>'
-        '<span>답변은 참고용 · 최종 확인은 학교 공지와 학과 사무실</span></div>',
+        '<div class="foot"><div><strong>근거형 학사 도우미</strong>'
+        '<p>학교 공식 서비스가 아닙니다. 학교 자료는 각 대학 공식 홈페이지 내용을 옮긴 것이며(확인일 '
+        f'{DATA_CHECKED}), 학사 기준은 바뀔 수 있습니다. 답변은 올라온 자료 안에서만 만들어집니다.</p></div>'
+        '<p>AI 프로덕트 과정 팀 프로젝트</p></div>',
         unsafe_allow_html=True,
     )
 

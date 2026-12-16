@@ -1,10 +1,10 @@
-# Streamlit 화면 테마. 밝은 배경 + 검정 글자 + 보라색 강조 하나.
+# Streamlit 화면 테마. frontend/index.html 과 같은 남색 강조 + 옅은 회청색 배경.
 [theme]
 base = "light"
-primaryColor = "#6d28d9"
-backgroundColor = "#fafaf9"
-secondaryBackgroundColor = "#f4f2ee"
-textColor = "#0a0a0a"
+primaryColor = "#1e40af"
+backgroundColor = "#f7f8fb"
+secondaryBackgroundColor = "#f1f5f9"
+textColor = "#0f172a"
 font = "sans serif"
 
 [client]
