@@ -78,7 +78,8 @@ def page_html(doc: SourceDoc, no: int) -> str:
     """한 쪽 분량의 HTML. 첫 쪽에는 제목과 출처 상자를 넣고, 모든 쪽 끝에 출처 줄을 넣는다."""
     parts: list[str] = []
     if no == 1:
-        parts.append(f"<h1>{html.escape(doc.title)}</h1>")
+        # 제목은 "문서:" 머리말을 붙여 검색에는 쓰이고 답변 문장으로는 뽑히지 않게 한다.
+        parts.append(f"<h1>문서: {html.escape(doc.title)}</h1>")
         box = "".join(
             f"<p><b>{k}</b>: {html.escape(doc.meta[k])}</p>" for k in META_KEYS if k in doc.meta
         )
@@ -88,8 +89,6 @@ def page_html(doc: SourceDoc, no: int) -> str:
             parts.append(f"<h2>{html.escape(ln[3:])}</h2>")
         else:
             parts.append(f"<p>{html.escape(ln)}</p>")
-    if no > 1:  # 둘째 쪽부터는 어느 문서인지 알 수 있게 짧은 꼬리말만 단다 (출처 전문은 첫 쪽)
-        parts.append(f'<p class="foot">{html.escape(doc.title)} · {no}/{len(doc.pages)}쪽</p>')
     style = (
         'body{font-family:"Noto Sans CJK KR","NanumGothic",sans-serif;font-size:11pt;line-height:1.55}'
         "h1{font-size:17pt}h2{font-size:13pt;margin-top:14pt}"

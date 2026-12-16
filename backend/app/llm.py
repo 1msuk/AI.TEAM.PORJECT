@@ -17,7 +17,9 @@ import httpx
 from .retriever import SearchHit
 from .text import split_sentences, tokenize
 
-META_MARKS = ("출처:", "확인일:", "주의:")
+META_MARKS = ("문서:", "출처:", "확인일:", "주의:")
+# "2. 처리 상태"처럼 번호로 시작하고 문장으로 끝나지 않는 줄은 소제목이다.
+_HEADING_RE = re.compile(r"^\d+\.\s+\D")
 
 NOT_FOUND_TOKEN = "NOT_FOUND"
 ANTHROPIC_URL = "https://api.anthropic.com/v1/messages"
@@ -69,6 +71,8 @@ class ExtractiveGenerator:
                     continue
                 # 자료 머리말의 출처·확인일 줄은 근거 표시용이지 답이 아니다
                 if any(mark in sentence for mark in META_MARKS):
+                    continue
+                if _HEADING_RE.match(sentence) and not sentence.endswith("."):
                     continue
                 s_tokens = set(tokenize(sentence))
                 overlap = len(q & s_tokens) / (len(q) or 1)

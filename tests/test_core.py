@@ -174,7 +174,9 @@ def test_school_source_files_are_well_formed():
     docs = [module.parse(p) for p in sorted(module.SRC_DIR.glob("*.txt"))]
     assert docs, "원문 파일이 없습니다"
     for doc in docs:
-        assert doc.meta["출처"].count("http") >= 1, f"{doc.name}: 출처 URL 필요"
+        # 출처는 공식 URL 또는 학교·기관 배포 문서명(PDF/HWP) 중 하나가 있어야 한다.
+        source = doc.meta["출처"]
+        assert "http" in source or "PDF" in source or "HWP" in source or "공지" in source, f"{doc.name}: 출처 필요"
 
 
 def test_synonyms_link_school_specific_terms():

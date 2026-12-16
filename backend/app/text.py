@@ -59,7 +59,7 @@ _SUFFIXES = sorted(
     key=len,
     reverse=True,
 )
-QUESTION_STOPWORDS |= {"때", "할때", "뭘", "뭐", "어떤", "무슨"}
+QUESTION_STOPWORDS |= {"때", "할때", "뭘", "뭐", "어떤", "무슨", "누구", "누구랑", "누구와", "어디서", "어디에서", "받아야", "들어야", "필요해", "되나", "알고"}
 
 
 def strip_suffix(word: str, rounds: int = 2) -> str:
