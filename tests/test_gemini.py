@@ -126,3 +126,12 @@ def test_citations_removed_without_double_spaces():
     out = _gemini(lambda r: _reply({"text": "평점 기준은 충족합니다. [1] 반면 15학점이 필요합니다 [1].\n신청은 포털에서 합니다. [2]"})).generate(
         "질문", _hits() + _hits())
     assert out.text == "평점 기준은 충족합니다. 반면 15학점이 필요합니다.\n신청은 포털에서 합니다."
+
+
+def test_markdown_is_turned_into_plain_text():
+    text = ("복학 종류에 따라 서류가 다릅니다. [1]\n\n* **일반 복학**: 서류가 없습니다. [1]\n"
+            "* **제대 복학**: 병적증명서 중 1개. [1]\n## 참고\n- __질병 복학__: 진단서. [1]")
+    out = _gemini(lambda r: _reply({"text": text})).generate("질문", _hits())
+    assert out.text == ("복학 종류에 따라 서류가 다릅니다.\n\n• 일반 복학: 서류가 없습니다.\n"
+                        "• 제대 복학: 병적증명서 중 1개.\n참고\n• 질병 복학: 진단서.")
+    assert "*" not in out.text and "#" not in out.text

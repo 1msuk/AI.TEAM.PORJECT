@@ -188,9 +188,17 @@ def _gemini_error_hint(resp: httpx.Response) -> str:
 _CITE_RE = re.compile(r"\[(\d+)\]")
 
 
+def _plain_markdown(text: str) -> str:
+    """화면은 일반 글자로 보여 주므로 마크다운 기호를 정리한다. 굵게(**·__)는 벗기고, 목록 기호는 •로 바꾼다."""
+    text = re.sub(r"\*\*(.+?)\*\*|__(.+?)__", lambda m: m.group(1) or m.group(2), text)
+    text = re.sub(r"(?m)^[ \t]*[*\-+][ \t]+", "• ", text)
+    text = re.sub(r"(?m)^[ \t]*#{1,6}[ \t]+", "", text)
+    return re.sub(r"\n{3,}", "\n\n", text)
+
+
 def _strip_citations(text: str) -> str:
     """근거 번호 [1]을 지운 자리에 남는 빈칸을 정리한다 ("충족합니다.  반면" → "충족합니다. 반면")."""
-    text = _CITE_RE.sub("", text)
+    text = _plain_markdown(_CITE_RE.sub("", text))
     text = re.sub(r"[ \t]+([.,!?])", r"\1", text)
     text = re.sub(r"[ \t]{2,}", " ", text)
     return re.sub(r"[ \t]+\n", "\n", text).strip()
