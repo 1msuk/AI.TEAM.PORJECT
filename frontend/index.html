@@ -594,7 +594,15 @@
     chat.prepend(bubble, card);
     try {
       const res = await api("/api/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(askedSchool ? { question, scope, school: askedSchool } : { question, scope }) });
-      renderAnswer(card, await res.json());
+      const data = await res.json();
+      // 질문에서 학교를 알아들었으면("난 대가대야") 선택 상자도 그 학교로 바꿔 다음 질문부터 그 학교로 찾는다
+      if (data.school && data.school !== school && [...$("#school").options].some((o) => o.value === data.school)) {
+        school = data.school;
+        $("#school").value = school;
+        try { localStorage.setItem(SCHOOL_KEY, school); } catch {}
+        renderFaq(); renderSchoolNote();
+      }
+      renderAnswer(card, data);
       q.value = ""; $("#q-count").textContent = "0";
     } catch (err) {
       card.replaceChildren(el("p", { class: "error" }, err.message));

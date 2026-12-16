@@ -12,6 +12,7 @@ from pathlib import Path
 from .config import Settings
 from .llm import GENERAL, GROUNDED, NOT_FOUND, GenerationError, Generator
 from .pdf_loader import PdfError, chunk_pages, extract_pages
+from .schools import detect_school
 from .retriever import BM25Index, IndexedChunk, SearchHit
 from .store import SCHOOL_OWNER, DocumentRow, Store
 from .text import numbers_in, split_sentences, tokenize
@@ -130,6 +131,12 @@ class QAService:
         verified: bool | None = None
         answer, found, sources, mode = "", False, [], NOT_FOUND
 
+        # 질문에 학교 이름("난 대가대야", "계대 장학금")이 있으면 그 학교로 검색한다. 화면에서 고른 학교보다 우선.
+        # 돌려준 school 값으로 화면이 선택 상자를 바꿔, 다음 질문부터도 그 학교로 찾게 한다.
+        mentioned = detect_school(question, set(self.schools()))
+        if mentioned:
+            school = mentioned
+
         # 근거 인용 방식은 판단 능력이 없어 엄격한 기준, AI 생성기는 후보를 넉넉히 넘기고 판단을 맡긴다.
         is_llm = self.generator.name != "extractive"
         top_k = self.settings.top_k_llm if is_llm else self.settings.top_k
@@ -189,6 +196,7 @@ class QAService:
             "sources": sources,
             "found": found,
             "mode": mode,  # grounded(자료 근거) / general(일반 대화, 근거 없음) / not_found / error
+            "school": school or None,  # 이번 질문에 적용한 학교 (질문에서 알아들은 학교 포함). 없으면 전체
             "log_id": log_id,
             "latency_ms": latency_ms,
             "prompt_version": self.settings.prompt_version,
