@@ -124,6 +124,18 @@
   .tag { font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 6px; background: var(--primary-weak); color: var(--primary); white-space: nowrap; }
   .tag.amber { background: var(--accent-weak); color: var(--warn); }
   .tag.green { background: #e9f8ee; color: var(--ok); }
+  .tag.violet { background: #f3effe; color: #6d28d9; }
+  .tag.red { background: #fdecec; color: var(--bad); }
+
+  /* 학교 선택 (서버에 학교 자료가 있을 때만 보임) */
+  .school-row { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
+  .school-row[hidden] { display: none; }
+  .school-select { appearance: none; -webkit-appearance: none; min-width: 210px; min-height: 42px; padding: 0 38px 0 14px; border: 1px solid var(--line); border-radius: 12px; font: inherit; font-size: 14px; font-weight: 600; color: var(--text); cursor: pointer;
+    background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 12px center; }
+  .school-select:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 4px var(--primary-weak); }
+  .school-note { flex: 1; min-width: 200px; font-size: 12px; color: var(--muted); line-height: 1.5; }
+  .school-note b { color: var(--text); }
+  .msg-q .school-label { display: block; font-size: 11px; color: rgba(255,255,255,.75); margin-bottom: 3px; }
 
   /* TIP 상자 */
   .tip { background: var(--accent-weak); border: 1px solid #fde3b0; border-radius: var(--radius); padding: 16px 18px; }
@@ -273,6 +285,11 @@
         <div class="card">
           <div class="card-title">무엇이 궁금한가요? <small>Enter 전송 · Shift+Enter 줄바꿈</small></div>
           <!-- 자료 범위 선택. data-scope 값이 그대로 서버의 scope 파라미터로 전송됨 -->
+          <!-- 학교 선택. 값(파일명 앞부분, 예: 계명대)이 서버의 school 파라미터로 전송됨. 목록은 /api/schools 에서 받아 채움 -->
+          <div class="school-row" id="school-row" hidden>
+            <select class="school-select" id="school" aria-label="학교 선택"></select>
+            <div class="school-note" id="school-note"></div>
+          </div>
           <div class="scopes" role="radiogroup" aria-label="자료 범위">
             <button class="chip active" data-scope="all">전체</button>
             <button class="chip" data-scope="school">학교 자료</button>
@@ -299,7 +316,7 @@
         <div class="card">
           <div class="card-title">많이 묻는 질문 <small>누르면 바로 질문</small></div>
           <!-- data-q 의 문장이 입력창에 들어가고 바로 전송됨. 같은 형식으로 추가 가능 -->
-          <ul class="faq">
+          <ul class="faq" id="faq">
             <li><button data-q="수강 정정 기간 언제야?"><span class="tag">수강</span><span class="q">수강 정정 기간</span><span class="arrow">›</span></button></li>
             <li><button data-q="휴학하려면 뭐 해야 돼?"><span class="tag amber">학적</span><span class="q">휴학 신청 방법</span><span class="arrow">›</span></button></li>
             <li><button data-q="성적우수장학금 받으려면 평점 몇 이상이야?"><span class="tag green">장학</span><span class="q">성적우수장학금 조건</span><span class="arrow">›</span></button></li>
@@ -309,8 +326,8 @@
 
         <div class="tip">
           <b>💡 TIP</b>
-          <h3>범위를 '내 자료'로 바꿔 보세요</h3>
-          <p>강의계획서나 공지 PDF를 올린 뒤 범위를 '내 자료'로 고르면, 그 파일 안에서만 찾아 더 정확하게 답해요.</p>
+          <h3>학교와 범위를 먼저 골라 보세요</h3>
+          <p>위에서 학교를 고르면 그 학교 자료만 찾아요. 강의계획서 같은 PDF를 올린 뒤 범위를 '내 자료'로 고르면 그 파일 안에서만 답해요.</p>
         </div>
 
         <p class="disclaimer">답변은 올라온 자료를 기준으로 만들어집니다. 등록금 납부, 신청 마감처럼 중요한 일정은 학교 공지에서 한 번 더 확인하세요.</p>
@@ -420,6 +437,38 @@
   const MAX_DOCS = 5;   // 서버의 내 자료 최대 개수와 맞춰 주세요 (진행률 막대용)
 
   // ==========================================================================
+  // 학교 설정 — streamlit_app.py 의 SCHOOL_NAMES · FAQ_BY_SCHOOL 과 같게 맞춰 주세요
+  //   키는 학교 자료 파일명 앞부분(예: 계명대_휴복학.pdf → 계명대)
+  // ==========================================================================
+  const ALL_SCHOOLS = "";             // '전체 학교' 선택 값 (서버에 school 을 보내지 않음)
+  const DEFAULT_SCHOOL = "대구가톨릭대";
+  const DATA_CHECKED = "2026-12-16";  // 학교 자료를 공식 홈페이지와 대조한 날짜
+  const SCHOOL_NAMES = {
+    "대구가톨릭대": "대구가톨릭대학교", "계명대": "계명대학교", "대구대": "대구대학교",
+    "경북대": "경북대학교", "영남대": "영남대학교", "금오공대": "금오공과대학교",
+  };
+  const TAG_CLASS = { "학적": "amber", "수강": "", "일정": "violet", "장학": "green", "성적": "red" };
+  const FAQ_BY_SCHOOL = {
+    "대구가톨릭대": [["학적", "휴학은 최대 몇 학기까지 할 수 있어?"], ["수강", "한 학기 최대 몇 학점 신청 가능해?"],
+                  ["성적", "학사경고 기준이 뭐야?"], ["장학", "학과 장학금 받으려면 몇 점 이상이야?"], ["일정", "기말고사 언제야?"]],
+    "계명대": [["학적", "휴학 신청 기간 언제야?"], ["학적", "1차 복학 신청 언제야?"], ["학적", "자퇴하면 등록금 얼마 돌려받아?"],
+             ["장학", "계명행복우수장학A 기준이 뭐야?"], ["일정", "2학기 기말고사 언제야?"]],
+    "대구대": [["학적", "휴학은 최대 몇 학기까지 할 수 있어?"], ["학적", "제대하고 언제까지 복학해야 돼?"],
+             ["장학", "성적우수장학금 기준이 뭐야?"], ["장학", "형제자매 장학금 있어?"], ["일정", "2학기 기말고사 언제야?"]],
+    "경북대": [["학적", "휴학은 최대 몇 학기까지 할 수 있어?"], ["학적", "신입생도 첫 학기에 휴학할 수 있어?"],
+             ["장학", "성적우수장학금 기준이 뭐야?"], ["장학", "비전장학금 대상이 누구야?"], ["일정", "2학기 기말고사 언제야?"]],
+    "영남대": [["학적", "휴학은 최대 몇 학기까지 할 수 있어?"], ["학적", "군휴학은 언제 신청해?"],
+             ["장학", "성적우수장학금 기준이 뭐야?"], ["장학", "천마가족장학금은 얼마야?"], ["일정", "2학기 기말고사 언제야?"]],
+    "금오공대": [["학적", "휴학 신청 어떻게 해?"], ["성적", "성적 열람 기간 언제야?"], ["장학", "성적우수장학금 기준이 뭐야?"],
+               ["장학", "지방 국립대 전액 장학금 받을 수 있어?"], ["수강", "2027학년도 1학기 수강신청 언제야?"]],
+  };
+  const FAQ_DEFAULT = [["수강", "2학기 수강신청 언제야?"], ["일정", "2학기 기말고사 언제야?"], ["수강", "1학기 수강신청 언제야?"]];
+  const SCHOOL_KEY = "rag_school";
+  let school = ALL_SCHOOLS;
+  let schoolDocCount = {};            // 학교별 자료 수 (안내 문구용)
+  const schoolLabel = (k) => (k ? SCHOOL_NAMES[k] || k : "전체 학교");
+
+  // ==========================================================================
   // 1. 공통 도우미
   // ==========================================================================
   /** 서버 API 호출: X-User-Id 헤더 자동 첨부, 실패 시 서버 detail 메시지로 Error */
@@ -470,11 +519,61 @@
   q.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("#ask-form").requestSubmit(); }   // isComposing: 한글 조합 중 Enter 중복 전송 방지
   });
-  document.querySelectorAll("[data-q]").forEach((b) => b.addEventListener("click", () => {
+  $("#faq").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-q]");
+    if (!b) return;
     q.value = b.dataset.q;
     $("#ask-form").requestSubmit();
     q.scrollIntoView({ behavior: "smooth", block: "center" });
-  }));
+  });
+
+  // --------------------------------------------------------------------------
+  // 학교 선택: /api/schools 로 목록을 받아 채우고, 고른 학교의 자주 묻는 질문을 보여 줌
+  // --------------------------------------------------------------------------
+  function renderFaq() {
+    const items = FAQ_BY_SCHOOL[school] || FAQ_DEFAULT;
+    $("#faq").replaceChildren(...items.map(([tag, question]) => el("li", {},
+      el("button", { "data-q": question },
+        el("span", { class: `tag ${TAG_CLASS[tag] ?? ""}`.trim() }, tag),
+        el("span", { class: "q" }, question),
+        el("span", { class: "arrow" }, "›")))));
+  }
+
+  function renderSchoolNote() {
+    const n = school ? schoolDocCount[school] || 0 : Object.values(schoolDocCount).reduce((a, b) => a + b, 0);
+    $("#school-note").replaceChildren(el("b", {}, schoolLabel(school)), ` 자료 ${n}종을 기준으로 답합니다. 각 대학 공식 홈페이지에서 ${DATA_CHECKED}에 확인한 내용입니다.`);
+  }
+
+  async function loadSchools() {
+    let schools = [];
+    try {
+      schools = (await (await api("/api/schools")).json()).schools || [];
+    } catch { /* 목록을 못 받으면 학교 선택 없이 전체 자료로 동작 */ }
+    if (!schools.length) return;   // 가상 자료처럼 학교 구분이 없으면 선택 상자를 숨긴 채 둠
+    const order = Object.keys(SCHOOL_NAMES);
+    const rank = (k) => (k === DEFAULT_SCHOOL ? -1 : order.includes(k) ? order.indexOf(k) : 99);
+    schools.sort((a, b) => rank(a) - rank(b));
+
+    const select = $("#school");
+    select.replaceChildren(...schools.map((k) => el("option", { value: k }, schoolLabel(k))), el("option", { value: ALL_SCHOOLS }, "전체 학교"));
+    let saved = null;
+    try { saved = localStorage.getItem(SCHOOL_KEY); } catch {}
+    school = saved !== null && (saved === ALL_SCHOOLS || schools.includes(saved)) ? saved : schools[0];
+    select.value = school;
+    select.addEventListener("change", () => {
+      school = select.value;
+      try { localStorage.setItem(SCHOOL_KEY, school); } catch {}
+      renderFaq(); renderSchoolNote();
+    });
+    $("#school-row").hidden = false;
+
+    try {   // 학교별 자료 수 (파일명 앞부분이 학교 이름)
+      const docs = await (await api("/api/documents")).json();
+      for (const d of docs) if (d.scope === "school") { const k = d.filename.split("_")[0]; schoolDocCount[k] = (schoolDocCount[k] || 0) + 1; }
+    } catch {}
+    renderFaq(); renderSchoolNote();
+  }
+  loadSchools();
 
   // 히어로의 '질문 시작하기' → 입력창으로 이동 후 포커스
   $("#hero-ask").addEventListener("click", () => { q.scrollIntoView({ behavior: "smooth", block: "center" }); q.focus({ preventScroll: true }); });
@@ -487,11 +586,12 @@
     btn.disabled = true;
     const chat = $("#chat");
     $("#chat-empty")?.remove();   // 첫 질문이면 빈 상태 안내 제거
-    const bubble = el("div", { class: "msg-q" }, el("span", {}, question));
+    const askedSchool = school;
+    const bubble = el("div", { class: "msg-q" }, el("span", {}, ...(askedSchool ? [el("small", { class: "school-label" }, schoolLabel(askedSchool))] : []), question));
     const card = el("div", { class: "card" }, el("span", { class: "spinner" }), " 자료에서 찾는 중…");
     chat.prepend(bubble, card);
     try {
-      const res = await api("/api/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question, scope }) });
+      const res = await api("/api/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(askedSchool ? { question, scope, school: askedSchool } : { question, scope }) });
       renderAnswer(card, await res.json());
       q.value = ""; $("#q-count").textContent = "0";
     } catch (err) {
