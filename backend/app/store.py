@@ -58,7 +58,8 @@ CREATE TABLE IF NOT EXISTS chat_logs (
     generator       TEXT NOT NULL,
     verified        INTEGER,
     error           TEXT,
-    answer_mode     TEXT
+    answer_mode     TEXT,
+    school          TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_chat_logs_created_at ON chat_logs (created_at);
 CREATE INDEX IF NOT EXISTS idx_chat_logs_prompt_version ON chat_logs (prompt_version);
@@ -102,9 +103,14 @@ class Store:
     def _migrate(self) -> None:
         """예전에 만든 var/app.db에 없는 열을 추가한다 (CREATE TABLE IF NOT EXISTS는 열을 늘리지 않음)."""
         cols = {r[1] for r in self._conn.execute("PRAGMA table_info(chat_logs)")}
-        if "answer_mode" not in cols:
-            with self._conn:
-                self._conn.execute("ALTER TABLE chat_logs ADD COLUMN answer_mode TEXT")
+        for col in ("answer_mode", "school"):
+            if col not in cols:
+                with self._conn:
+                    self._conn.execute(f"ALTER TABLE chat_logs ADD COLUMN {col} TEXT")
+        # school 열이 생긴 뒤에 만든다 (예전 DB에서는 SCHEMA 실행 시점에 열이 없음)
+        with self._conn:
+            self._conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_chat_logs_school_mode ON chat_logs (school, answer_mode, created_at)")
 
     def close(self) -> None:
         self._conn.close()
@@ -166,17 +172,27 @@ class Store:
     # ---------- 로그·피드백 ----------
     def add_log(self, *, owner_id: str, scope: str, user_input: str, ai_output: str, found: bool,
                 sources: list[dict], latency_ms: int, prompt_version: str, generator: str,
-                verified: bool | None, error: str | None, answer_mode: str | None = None) -> int:
+                verified: bool | None, error: str | None, answer_mode: str | None = None,
+                school: str | None = None) -> int:
         with self._lock, self._conn:
             cur = self._conn.execute(
                 "INSERT INTO chat_logs (created_at, owner_id, scope, user_input, ai_output, found, sources_json,"
-                " latency_ms, prompt_version, generator, verified, error, answer_mode)"
-                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                " latency_ms, prompt_version, generator, verified, error, answer_mode, school)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (_now(), owner_id, scope, user_input, ai_output, int(found),
                  json.dumps(sources, ensure_ascii=False), latency_ms, prompt_version, generator,
-                 None if verified is None else int(verified), error, answer_mode),
+                 None if verified is None else int(verified), error, answer_mode, school),
             )
         return int(cur.lastrowid)
+
+    def recent_questions(self, days: int = 30, limit: int = 5000) -> list[tuple[str, str, str | None]]:
+        """많이 묻는 질문 집계용: 최근 자료 근거 답변의 (사용자, 질문, 학교). 집계는 service.popular_questions가 한다."""
+        since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(timespec="seconds")
+        rows = self._conn.execute(
+            "SELECT owner_id, user_input, school FROM chat_logs"
+            " WHERE answer_mode = 'grounded' AND created_at >= ? ORDER BY id DESC LIMIT ?", (since, limit)
+        ).fetchall()
+        return [(r[0], r[1], r[2]) for r in rows]
 
     def log_owner(self, log_id: int) -> str | None:
         row = self._conn.execute("SELECT owner_id FROM chat_logs WHERE id = ?", (log_id,)).fetchone()

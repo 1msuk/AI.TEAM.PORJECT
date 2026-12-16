@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field
 from .config import ROOT_DIR, Settings, load_settings
 from .llm import build_generator
 from .retriever import BM25Index
+from .schools import SCHOOL_CONTACTS
 from .service import NotFoundError, QAService, UserInputError
 from .store import open_store
 
@@ -88,7 +89,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/api/schools")
     def schools(svc: QAService = Depends(service_dep)):
-        return {"schools": svc.schools()}
+        available = svc.schools()
+        contacts = {k: {"office": c.office, "phone": c.phone}
+                    for k, c in SCHOOL_CONTACTS.items() if k in available}
+        return {"schools": available, "contacts": contacts}
+
+    @app.get("/api/popular")
+    def popular(school: str | None = None, limit: int = 5, svc: QAService = Depends(service_dep)):
+        """많이 묻는 질문. 개인정보 보호 조건은 QAService.popular_questions 참고."""
+        return {"items": svc.popular_questions((school or "").strip()[:40] or None, max(1, min(limit, 10)))}
 
     @app.post("/api/feedback", status_code=204)
     def feedback(body: FeedbackIn, user: str = Depends(user_dep), svc: QAService = Depends(service_dep)):

@@ -31,6 +31,22 @@ GENERAL_TAG = "[일반]"  # 프롬프트 v2: 학교 자료와 무관한 일반 �
 # 답변 종류
 GROUNDED, GENERAL, NOT_FOUND = "grounded", "general", "not_found"
 ANTHROPIC_URL = "https://api.anthropic.com/v1/messages"
+
+# 영어 질문을 한국어 학교 자료에서 찾기 위한 검색어 번역 지시문. 답변이 아니라 검색어만 만든다.
+TRANSLATE_PROMPT = """You turn a student's English question about a Korean university into a short Korean search query.
+Output only the Korean query on one line. No explanation, no quotes, no English.
+Use the Korean terms the university documents use: 휴학, 복학, 군휴학, 자퇴, 수강신청, 수강정정, 장학금, 성적우수장학,
+학사일정, 중간고사, 기말고사, 성적, 졸업, 등록금, 문의처, 전화번호.
+Write school names in Korean: Keimyung=계명대, Kyungpook=경북대, Yeungnam=영남대, Daegu University=대구대,
+Daegu Catholic=대구가톨릭대, Kumoh=금오공대.
+If the message is a greeting or not about a university, output it translated into natural Korean."""
+
+# 영어 질문에 붙이는 답변 언어 지시. 형식 표시([1], NOT_FOUND, [일반])는 그대로 두어 서버가 해석할 수 있게 한다.
+ENGLISH_DIRECTIVE = (
+    "\n\n[답변 언어] 학생이 영어로 질문했다. 답변 본문은 자연스러운 영어로 쓴다. "
+    "근거 번호 [1], NOT_FOUND, [일반] 표시는 형식 그대로 쓴다. 날짜·학점·금액 숫자는 자료 표기의 숫자를 그대로 쓴다."
+    "\n(검색용 한국어 번역: {ko})"
+)
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
 
@@ -111,12 +127,20 @@ class AnthropicGenerator:
         self._client = client or httpx.Client(timeout=timeout_s)
 
     def generate(self, question: str, hits: list[SearchHit]) -> Generated:
+        text = self._complete(self.system_prompt, f"[참고 자료]\n{format_context(hits)}\n\n[질문]\n{question}", 400)
+        return parse_model_answer(text, len(hits))
+
+    def translate_query(self, question: str) -> str:
+        """영어 질문 → 한국어 검색어 (한 줄)."""
+        return _first_line(self._complete(TRANSLATE_PROMPT, question, 120))
+
+    def _complete(self, system: str, user: str, max_tokens: int) -> str:
         body = {
             "model": self.model,
-            "max_tokens": 400,
+            "max_tokens": max_tokens,
             "temperature": 0,
-            "system": self.system_prompt,
-            "messages": [{"role": "user", "content": f"[참고 자료]\n{format_context(hits)}\n\n[질문]\n{question}"}],
+            "system": system,
+            "messages": [{"role": "user", "content": user}],
         }
         try:
             resp = self._client.post(ANTHROPIC_URL, headers=self._headers, json=body)
@@ -125,10 +149,9 @@ class AnthropicGenerator:
         if resp.status_code != 200:
             raise GenerationError(f"AI 서버 오류: HTTP {resp.status_code}")
         try:
-            text = "".join(b.get("text", "") for b in resp.json().get("content", []) if b.get("type") == "text").strip()
+            return "".join(b.get("text", "") for b in resp.json().get("content", []) if b.get("type") == "text").strip()
         except ValueError as exc:
             raise GenerationError("AI 응답을 해석할 수 없습니다.") from exc
-        return parse_model_answer(text, len(hits))
 
 
 class GeminiGenerator:
@@ -147,15 +170,22 @@ class GeminiGenerator:
         self._client = client or httpx.Client(timeout=timeout_s)
 
     def generate(self, question: str, hits: list[SearchHit]) -> Generated:
-        config: dict = {"temperature": 0, "maxOutputTokens": 2048}
+        text = self._complete(self.system_prompt, f"[참고 자료]\n{format_context(hits)}\n\n[질문]\n{question}", 2048)
+        return parse_model_answer(text, len(hits))
+
+    def translate_query(self, question: str) -> str:
+        """영어 질문 → 한국어 검색어 (한 줄). 생각 토큰도 한도에 들어가므로 넉넉히 둔다."""
+        return _first_line(self._complete(TRANSLATE_PROMPT, question, 512))
+
+    def _complete(self, system: str, user: str, max_tokens: int) -> str:
+        config: dict = {"temperature": 0, "maxOutputTokens": max_tokens}
         # Gemini 3 이후 모델은 답하기 전에 '생각'을 하고, 생각 토큰도 출력 한도에 들어간다.
         # 기본값(동적)이면 느리고 답이 잘릴 수 있어 low로 줄인다. GEMINI_THINKING_LEVEL= (빈 값)이면 모델 기본값.
         if self.thinking_level:
             config["thinkingConfig"] = {"thinkingLevel": self.thinking_level}
         body = {
-            "systemInstruction": {"parts": [{"text": self.system_prompt}]},
-            "contents": [{"role": "user", "parts": [
-                {"text": f"[참고 자료]\n{format_context(hits)}\n\n[질문]\n{question}"}]}],
+            "systemInstruction": {"parts": [{"text": system}]},
+            "contents": [{"role": "user", "parts": [{"text": user}]}],
             "generationConfig": config,
         }
         try:
@@ -182,7 +212,13 @@ class GeminiGenerator:
         usage = data.get("usageMetadata") or {}
         log.info("Gemini 응답: finishReason=%s, 글자 수=%d, 생각 토큰=%s, 답변 토큰=%s, 시작=%r", finish, len(text),
                  usage.get("thoughtsTokenCount", 0), usage.get("candidatesTokenCount", "?"), text[:12])
-        return parse_model_answer(text, len(hits))
+        return text
+
+
+def _first_line(text: str) -> str:
+    """번역 결과에서 첫 줄만 쓰고 따옴표를 벗긴다. 검색어가 길어지지 않게 100자로 자른다."""
+    line = next((ln.strip() for ln in (text or "").splitlines() if ln.strip()), "")
+    return line.strip("\"'“”‘’`")[:100]
 
 
 def _gemini_error_hint(resp: httpx.Response) -> str:

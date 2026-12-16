@@ -100,6 +100,9 @@ class Settings:
 
     # Day 10 실험: 답변 검증 단계 켜기
     verify_answers: bool = field(default_factory=lambda: _env_bool("VERIFY_ANSWERS", False))
+    # 많이 묻는 질문: 서로 다른 사용자 몇 명 이상이 물은 질문만 화면에 보여 준다 (한 사람의 반복·장난 질문 차단).
+    popular_min_users: int = field(default_factory=lambda: _env_int("POPULAR_MIN_USERS", 2))
+    popular_days: int = field(default_factory=lambda: _env_int("POPULAR_DAYS", 30))
     not_found_contact: str = field(
         default_factory=lambda: os.getenv("NOT_FOUND_CONTACT") or "학사지원팀 등 담당 부서에 문의해 주세요."
     )

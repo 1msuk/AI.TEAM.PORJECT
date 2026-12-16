@@ -109,6 +109,7 @@
   /* 질문 입력 */
   .ask { display: flex; gap: 8px; align-items: stretch; }
   .ask textarea { flex: 1; resize: none; min-height: 52px; height: 52px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; font: inherit; font-size: 15px; background: #fbfcfe; transition: border-color .15s, box-shadow .15s; }
+  .ask textarea:disabled { background: #f1f5f9; color: var(--muted); }
   .ask textarea:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 4px var(--primary-weak); background: #fff; }
   .ask .btn { min-height: 52px; }
   .counter { font-size: 11px; color: var(--muted); text-align: right; margin-top: 6px; }
@@ -120,6 +121,8 @@
   .faq button:hover span.q { color: var(--primary); }
   .faq .q { flex: 1; }
   .faq .arrow { color: #cbd5e1; transition: transform .15s, color .15s; }
+  .faq .count { font-size: 11px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+  .faq-note { margin: 10px 0 0; font-size: 11px; color: var(--muted); line-height: 1.5; }
   .faq button:hover .arrow { color: var(--primary); transform: translateX(2px); }
   .tag { font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 6px; background: var(--primary-weak); color: var(--primary); white-space: nowrap; }
   .tag.amber { background: var(--accent-weak); color: var(--warn); }
@@ -135,6 +138,8 @@
   .school-select:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 4px var(--primary-weak); }
   .school-note { flex: 1; min-width: 200px; font-size: 12px; color: var(--muted); line-height: 1.5; }
   .school-note b { color: var(--text); }
+  .school-note a { color: var(--primary); font-weight: 700; text-decoration: none; white-space: nowrap; }
+  .school-note a:hover { text-decoration: underline; }
   .msg-q .school-label { display: block; font-size: 11px; color: rgba(255,255,255,.75); margin-bottom: 3px; }
 
   /* TIP 상자 */
@@ -194,6 +199,18 @@
   .doc-name .fname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; font-weight: 600; }
   .badge { font-size: 11px; padding: 2px 7px; border-radius: 6px; background: #f1f5f9; color: var(--muted); margin-right: 4px; }
   .badge.school { background: var(--primary-weak); color: var(--primary); }
+  /* 자료 목록: '내 자료' / '학교별 자료' 전환, 학교 고르기 칩 */
+  .list-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+  .list-head .scopes { margin-bottom: 0; }
+  .school-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 12px; }
+  .school-chips button { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 6px 12px; font-size: 13px; font-weight: 600; color: var(--muted); cursor: pointer; }
+  .school-chips button:hover { border-color: #c7d2fe; color: var(--primary); }
+  .school-chips button.active { background: var(--primary); border-color: var(--primary); color: #fff; }
+  .contact-box { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; background: var(--primary-weak); border-radius: 12px; padding: 10px 14px; margin-bottom: 8px; font-size: 13px; }
+  .contact-box a { color: var(--primary); font-weight: 800; text-decoration: none; }
+  .doc.clickable { cursor: pointer; border-radius: 10px; padding-left: 6px; padding-right: 6px; margin: 0 -6px; }
+  .doc.clickable:hover { background: #f8fafc; }
+  .doc .open { font-size: 12px; font-weight: 700; color: var(--primary); white-space: nowrap; }
 
   /* ==========================================================================
      7. 대시보드 탭
@@ -258,7 +275,7 @@
     </button>
     <nav class="top-nav" aria-label="주 메뉴">
       <button class="nav-link active" data-tab="ask">질문하기</button>
-      <button class="nav-link" data-tab="docs">내 자료</button>
+      <button class="nav-link" data-tab="docs">자료</button>
       <button class="nav-link" data-tab="stats">대시보드</button>
     </nav>
   </div>
@@ -313,7 +330,7 @@
             <button class="chip" data-scope="mine">내 자료</button>
           </div>
           <form class="ask" id="ask-form">
-            <textarea id="question" maxlength="300" placeholder="예) 휴학 신청은 언제까지 해야 해?" aria-label="질문"></textarea>
+            <textarea id="question" maxlength="300" placeholder="예) 휴학 신청 언제까지야? · English OK" aria-label="질문"></textarea>
             <button class="btn" id="ask-btn" type="submit">질문</button>
           </form>
           <div class="counter"><span id="q-count">0</span>/300</div>
@@ -323,7 +340,7 @@
       <!-- 오른쪽: 많이 묻는 질문 + TIP + 안내 -->
       <aside class="aside">
         <div class="card">
-          <div class="card-title">많이 묻는 질문 <small>누르면 바로 질문</small></div>
+          <div class="card-title">많이 묻는 질문 <small id="faq-sub">누르면 바로 질문</small></div>
           <!-- data-q 의 문장이 입력창에 들어가고 바로 전송됨. 같은 형식으로 추가 가능 -->
           <ul class="faq" id="faq">
             <li><button data-q="수강 정정 기간 언제야?"><span class="tag">수강</span><span class="q">수강 정정 기간</span><span class="arrow">›</span></button></li>
@@ -331,12 +348,13 @@
             <li><button data-q="성적우수장학금 받으려면 평점 몇 이상이야?"><span class="tag green">장학</span><span class="q">성적우수장학금 조건</span><span class="arrow">›</span></button></li>
             <li><button data-q="최대 몇 학점까지 신청할 수 있어?"><span class="tag">수강</span><span class="q">최대 신청 학점</span><span class="arrow">›</span></button></li>
           </ul>
+          <p class="faq-note" id="faq-note"></p>
         </div>
 
         <div class="tip">
           <b>💡 TIP</b>
           <h3>학교와 범위를 먼저 골라 보세요</h3>
-          <p>입력창 위에서 학교를 고르면 그 학교 자료만 찾아요. 강의계획서 같은 PDF를 올린 뒤 범위를 '내 자료'로 고르면 그 파일 안에서만 답해요.</p>
+          <p>입력창 위에서 학교를 고르면 그 학교 자료만 찾아요. 강의계획서 같은 PDF를 올린 뒤 범위를 '내 자료'로 고르면 그 파일 안에서만 답해요. 영어로 물으면 영어로 답해요.</p>
         </div>
 
         <p class="disclaimer">답변은 올라온 자료를 기준으로 만들어집니다. 등록금 납부, 신청 마감처럼 중요한 일정은 학교 공지에서 한 번 더 확인하세요.</p>
@@ -349,8 +367,8 @@
        ========================================================================== -->
   <section id="tab-docs" class="tab">
     <div class="page-head">
-      <h2>내 자료</h2>
-      <p>PDF를 올리면 텍스트를 추출해 색인하고, 질문할 때 근거로 사용합니다.</p>
+      <h2>자료</h2>
+      <p>내가 올린 PDF와 학교별 학사 자료를 확인합니다. PDF를 올리면 텍스트를 추출해 색인하고, 질문할 때 근거로 사용합니다.</p>
     </div>
     <div class="docs-layout">
       <div class="card">
@@ -369,7 +387,19 @@
         <p class="notice" style="margin-bottom:0">⚠️ 개인정보가 담긴 파일은 올리지 마세요.</p>
       </div>
       <div class="card">
-        <div class="card-title">자료 목록</div>
+        <!-- 목록 전환: 내가 올린 자료 / 학교별 기본 자료 -->
+        <div class="list-head">
+          <div class="scopes" role="tablist" aria-label="자료 목록 종류">
+            <button class="chip active" data-list="mine" role="tab">내 자료</button>
+            <button class="chip" data-list="school" role="tab">학교별 자료</button>
+          </div>
+          <small class="notice" id="list-count"></small>
+        </div>
+        <!-- 학교별 자료일 때만: 학교 고르기 칩 + 학사 문의처 -->
+        <div id="school-browser" hidden>
+          <div class="school-chips" id="school-chips"></div>
+          <div class="contact-box" id="contact-box" hidden></div>
+        </div>
         <div id="doc-list"></div>
       </div>
     </div>
@@ -403,7 +433,7 @@
     </div>
     <div class="foot-links">
       <button data-tab="ask">질문하기</button>
-      <button data-tab="docs">내 자료</button>
+      <button data-tab="docs">자료</button>
       <button data-tab="stats">대시보드</button>
     </div>
   </div>
@@ -419,7 +449,7 @@
   </button>
   <button data-tab="docs">
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>
-    내 자료
+    자료
   </button>
   <button data-tab="stats">
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 15v2M12 10v7M17 6v11"/></svg>
@@ -456,7 +486,7 @@
     "대구가톨릭대": "대구가톨릭대학교", "계명대": "계명대학교", "대구대": "대구대학교",
     "경북대": "경북대학교", "영남대": "영남대학교", "금오공대": "금오공과대학교",
   };
-  const TAG_CLASS = { "학적": "amber", "수강": "", "일정": "violet", "장학": "green", "성적": "red" };
+  const TAG_CLASS = { "학적": "amber", "수강": "", "일정": "violet", "장학": "green", "성적": "red", "문의": "", "기타": "" };
   const FAQ_BY_SCHOOL = {
     "대구가톨릭대": [["학적", "휴학은 최대 몇 학기까지 할 수 있어?"], ["수강", "한 학기 최대 몇 학점 신청 가능해?"],
                   ["성적", "학사경고 기준이 뭐야?"], ["장학", "학과 장학금 받으려면 몇 점 이상이야?"], ["일정", "기말고사 언제야?"]],
@@ -475,6 +505,11 @@
   const SCHOOL_KEY = "rag_school";
   let school = ALL_SCHOOLS;
   let schoolDocCount = {};            // 학교별 자료 수 (안내 문구용)
+  let schoolContacts = {};            // 학교별 학사 문의처 {학교: {office, phone}} — /api/schools 에서 받음
+  let schoolList = [];                // 서버에 자료가 있는 학교 (정렬된 순서)
+  let listMode = "mine";              // 자료 탭 목록: mine(내가 올린 자료) / school(학교별 자료)
+  let browseSchool = "";              // 자료 탭에서 보고 있는 학교 (칩으로 고름)
+  const isEnglish = (t) => !/[가-힣ㄱ-ㅎㅏ-ㅣ]/.test(t) && (t.match(/[A-Za-z]/g) || []).length >= 3;   // 서버 text.is_english 와 같은 규칙
   const schoolLabel = (k) => (k ? SCHOOL_NAMES[k] || k : "전체 학교");
 
   // ==========================================================================
@@ -539,29 +574,74 @@
   // --------------------------------------------------------------------------
   // 학교 선택: /api/schools 로 목록을 받아 채우고, 고른 학교의 자주 묻는 질문을 보여 줌
   // --------------------------------------------------------------------------
-  function renderFaq() {
-    const items = FAQ_BY_SCHOOL[school] || FAQ_DEFAULT;
-    $("#faq").replaceChildren(...items.map(([tag, question]) => el("li", {},
-      el("button", { "data-q": question },
-        el("span", { class: `tag ${TAG_CLASS[tag] ?? ""}`.trim() }, tag),
-        el("span", { class: "q" }, question),
+  /**
+   * 많이 묻는 질문: 서버가 실제 질문 기록으로 센 순위(/api/popular)를 먼저 보여 주고,
+   * 5개가 안 되면 학교별 추천 질문으로 채운다. 순위 질문에는 'n명이 물음'을 붙인다.
+   * (서버는 자료 근거로 답한 질문, 2명 이상이 물은 질문, 개인정보가 없는 질문만 돌려준다)
+   */
+  const FAQ_SIZE = 5;
+  let faqRequest = 0;   // 학교를 빨리 바꿀 때 늦게 온 예전 응답이 덮어쓰지 않게
+  async function renderFaq() {
+    const reqId = ++faqRequest;
+    const forSchool = school;
+    let popular = [];
+    try {
+      const qs = new URLSearchParams({ limit: String(FAQ_SIZE) });
+      if (forSchool) qs.set("school", forSchool);
+      popular = (await (await api(`/api/popular?${qs}`)).json()).items || [];
+    } catch { /* 순위를 못 받으면 추천 질문만 보여 준다 */ }
+    if (reqId !== faqRequest) return;
+
+    const key = (t) => t.replace(/[\s?!.,~]+/g, "").toLowerCase();
+    const seen = new Set(popular.map((p) => key(p.question)));
+    const fallback = (FAQ_BY_SCHOOL[forSchool] || FAQ_DEFAULT)
+      .filter(([, q]) => !seen.has(key(q)))
+      .map(([tag, question]) => ({ tag, question }));
+    const items = [...popular, ...fallback].slice(0, FAQ_SIZE);
+
+    $("#faq").replaceChildren(...items.map((it) => el("li", {},
+      el("button", { "data-q": it.question },
+        el("span", { class: `tag ${TAG_CLASS[it.tag] ?? ""}`.trim() }, it.tag),
+        el("span", { class: "q" }, it.question),
+        ...(it.users ? [el("span", { class: "count", title: "이 질문을 한 사람 수 (최근 30일)" }, `${it.users}명`)] : []),
         el("span", { class: "arrow" }, "›")))));
+    $("#faq-sub").textContent = popular.length ? "실제 질문 순위 · 누르면 바로 질문" : "누르면 바로 질문";
+    $("#faq-note").textContent = popular.length
+      ? "최근 30일 동안 여러 학생이 물어 자료로 답한 질문 순서예요. 개인정보가 담긴 질문은 집계하지 않아요."
+      : "질문이 쌓이면 실제로 많이 물은 질문 순서로 바뀌어요.";
   }
+
+  /** 전화 걸기 링크 (모바일에서 누르면 바로 전화) */
+  const telLink = (phone) => el("a", { href: `tel:${phone.replace(/[^0-9]/g, "")}` }, phone);
 
   function renderSchoolNote() {
     const n = school ? schoolDocCount[school] || 0 : Object.values(schoolDocCount).reduce((a, b) => a + b, 0);
-    $("#school-note").replaceChildren(el("b", {}, schoolLabel(school)), ` 자료 ${n}종을 기준으로 답합니다. 각 대학 공식 홈페이지에서 ${DATA_CHECKED}에 확인한 내용입니다.`);
+    const parts = [el("b", {}, schoolLabel(school)), ` 자료 ${n}종을 기준으로 답합니다. 각 대학 공식 홈페이지에서 ${DATA_CHECKED}에 확인한 내용입니다.`];
+    const c = schoolContacts[school];
+    if (c) parts.push(el("br"), `학사 문의: ${c.office} `, telLink(c.phone));
+    $("#school-note").replaceChildren(...parts);
+    // 범위 칩의 '학교 자료'도 고른 학교 이름으로 보여 준다 (예: 계명대 자료)
+    $('[data-scope="school"]').textContent = school ? `${school} 자료` : "학교 자료";
+  }
+
+  /** 학교 선택이 바뀐 뒤 화면 전체를 맞춘다 (질문 탭의 안내·FAQ, 자료 탭의 학교별 목록) */
+  function onSchoolChanged() {
+    renderFaq(); renderSchoolNote();
+    if (listMode === "school") { browseSchool = school || browseSchool; loadDocs(); }
   }
 
   async function loadSchools() {
     let schools = [];
     try {
-      schools = (await (await api("/api/schools")).json()).schools || [];
+      const body = await (await api("/api/schools")).json();
+      schools = body.schools || [];
+      schoolContacts = body.contacts || {};
     } catch { /* 목록을 못 받으면 학교 선택 없이 전체 자료로 동작 */ }
     if (!schools.length) return;   // 가상 자료처럼 학교 구분이 없으면 선택 상자를 숨긴 채 둠
     const order = Object.keys(SCHOOL_NAMES);
     const rank = (k) => (k === DEFAULT_SCHOOL ? -1 : order.includes(k) ? order.indexOf(k) : 99);
     schools.sort((a, b) => rank(a) - rank(b));
+    schoolList = schools;
 
     const select = $("#school");
     select.replaceChildren(...schools.map((k) => el("option", { value: k }, schoolLabel(k))), el("option", { value: ALL_SCHOOLS }, "전체 학교"));
@@ -572,7 +652,7 @@
     select.addEventListener("change", () => {
       school = select.value;
       try { localStorage.setItem(SCHOOL_KEY, school); } catch {}
-      renderFaq(); renderSchoolNote();
+      onSchoolChanged();
     });
     $("#school-row").hidden = false;
 
@@ -580,6 +660,7 @@
       const docs = await (await api("/api/documents")).json();
       for (const d of docs) if (d.scope === "school") { const k = d.filename.split("_")[0]; schoolDocCount[k] = (schoolDocCount[k] || 0) + 1; }
     } catch {}
+    browseSchool = school || schools[0];
     renderFaq(); renderSchoolNote();
   }
   loadSchools();
@@ -593,11 +674,14 @@
     if (!question) { q.focus(); return; }
     const btn = $("#ask-btn");
     btn.disabled = true;
+    // 메신저처럼 보내자마자 입력창을 비운다. 답을 기다리는 동안은 입력을 잠가 중복 전송을 막는다.
+    q.value = ""; $("#q-count").textContent = "0"; q.disabled = true;
     const chat = $("#chat");
     $("#chat-empty")?.remove();   // 첫 질문이면 빈 상태 안내 제거
     const askedSchool = school;
+    const english = isEnglish(question);
     const bubble = el("div", { class: "msg-q" }, el("span", {}, ...(askedSchool ? [el("small", { class: "school-label" }, schoolLabel(askedSchool))] : []), question));
-    const card = el("div", { class: "card msg-a" }, el("span", { class: "spinner" }), " 자료에서 찾는 중…");
+    const card = el("div", { class: "card msg-a" }, el("span", { class: "spinner" }), english ? " Searching the documents…" : " 자료에서 찾는 중…");
     chat.append(bubble, card);   // 메신저처럼 새 메시지는 맨 아래에
     scrollChat();
     try {
@@ -608,14 +692,19 @@
         school = data.school;
         $("#school").value = school;
         try { localStorage.setItem(SCHOOL_KEY, school); } catch {}
-        renderFaq(); renderSchoolNote();
+        onSchoolChanged();
+      } else if (data.mode === "grounded") {
+        renderFaq();   // 방금 질문이 순위에 반영됐을 수 있다
       }
       renderAnswer(card, data);
-      q.value = ""; $("#q-count").textContent = "0";
     } catch (err) {
       card.replaceChildren(el("p", { class: "error" }, err.message));
+      // 실패하면 질문을 다시 넣어 고쳐 보낼 수 있게 한다 (그 사이 새로 쓴 글이 있으면 그대로 둠)
+      if (!q.value) { q.value = question; $("#q-count").textContent = question.length; }
     } finally {
       btn.disabled = false;
+      q.disabled = false;
+      q.focus({ preventScroll: true });
       scrollChat();
     }
   });
@@ -630,33 +719,38 @@
   function renderAnswer(card, data) {
     // mode: grounded(자료 근거) / general(일반 대화) / not_found / error. 예전 서버 응답에는 mode가 없을 수 있다.
     const general = data.mode === "general";
+    const en = data.lang === "en";
     card.replaceChildren();
-    if (general) card.append(el("span", { class: "general-badge", title: "학교 학사 자료를 찾아서 한 답변이 아닙니다." }, "💬 일반 답변 · 학교 자료 근거 없음"));
+    if (general) card.append(el("span", { class: "general-badge", title: "학교 학사 자료를 찾아서 한 답변이 아닙니다." }, en ? "💬 General answer · not from school documents" : "💬 일반 답변 · 학교 자료 근거 없음"));
     card.append(el("div", { class: `answer${data.found || general ? "" : " notfound"}` }, data.answer));
     for (const s of data.sources) {
       card.append(el("div", { class: "source", title: "원문 열기", role: "button", tabindex: "0", onclick: () => openSource(s), onkeydown: (e) => { if (e.key === "Enter") openSource(s); } },
-        el("b", {}, `📄 ${s.file} · ${s.page}쪽`), el("small", {}, s.excerpt)));
+        el("b", {}, en ? `📄 ${s.file} · p.${s.page}` : `📄 ${s.file} · ${s.page}쪽`), el("small", {}, s.excerpt)));
     }
-    card.append(el("div", { class: "meta" }, `${(data.latency_ms / 1000).toFixed(2)}초 · 프롬프트 ${data.prompt_version}`));
-    card.append(feedbackBar(data.log_id));
+    if (en && data.sources.length) card.append(el("div", { class: "meta" }, "Sources are Korean university documents."));
+    card.append(el("div", { class: "meta" }, en ? `${(data.latency_ms / 1000).toFixed(2)}s · prompt ${data.prompt_version}` : `${(data.latency_ms / 1000).toFixed(2)}초 · 프롬프트 ${data.prompt_version}`));
+    card.append(feedbackBar(data.log_id, en));
   }
 
   /** 피드백 줄: 👍 바로 전송 / 👎 의견 입력 후 전송 */
-  function feedbackBar(logId) {
+  function feedbackBar(logId, en = false) {
+    const t = en
+      ? { thanks: "✓ Thanks for the feedback.", up: "👍 Helpful", down: "👎 Not helpful", hint: "What was missing? (optional)", send: "Send", ask: "Was this helpful?" }
+      : { thanks: "✓ 의견 감사합니다.", up: "👍 도움이 됨", down: "👎 아쉬움", hint: "아쉬운 점을 알려 주세요 (선택)", send: "보내기", ask: "답변이 도움이 됐나요?" };
     const bar = el("div", { class: "fb" });
     const send = async (rating, comment = null) => {
       try {
         await api("/api/feedback", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ log_id: logId, rating, comment }) });
-        bar.replaceChildren(el("span", { class: "done" }, "✓ 의견 감사합니다."));
+        bar.replaceChildren(el("span", { class: "done" }, t.thanks));
       } catch (err) { bar.append(el("span", { class: "error" }, err.message)); }
     };
-    const up = el("button", { class: "btn ghost", onclick: () => send(1) }, "👍 도움이 됨");
+    const up = el("button", { class: "btn ghost", onclick: () => send(1) }, t.up);
     const down = el("button", { class: "btn ghost", onclick: () => {
-      const input = el("input", { maxlength: "500", placeholder: "아쉬운 점을 알려 주세요 (선택)" });
-      bar.replaceChildren(input, el("button", { class: "btn ghost", onclick: () => send(-1, input.value) }, "보내기"));
+      const input = el("input", { maxlength: "500", placeholder: t.hint });
+      bar.replaceChildren(input, el("button", { class: "btn ghost", onclick: () => send(-1, input.value) }, t.send));
       input.focus();
-    } }, "👎 아쉬움");
-    bar.append(el("span", { class: "notice", style: "margin-right:4px" }, "답변이 도움이 됐나요?"), up, down);
+    } }, t.down);
+    bar.append(el("span", { class: "notice", style: "margin-right:4px" }, t.ask), up, down);
     return bar;
   }
 
@@ -684,28 +778,68 @@
   // ==========================================================================
   // 4. 내 자료 (목록 / 삭제 / 업로드)
   // ==========================================================================
+  // 목록 종류(listMode, browseSchool 은 위 학교 설정에서 선언): 내가 올린 자료 / 학교별 기본 자료
+  document.querySelectorAll("[data-list]").forEach((chip) => chip.addEventListener("click", () => {
+    listMode = chip.dataset.list;
+    document.querySelectorAll("[data-list]").forEach((c) => c.classList.toggle("active", c === chip));
+    if (listMode === "school" && !browseSchool) browseSchool = school || schoolList[0] || "";
+    loadDocs();
+  }));
+
+  /** 학교 칩 (자료 탭 전용). 질문 탭의 학교 선택과는 따로 움직여, 다른 학교 자료도 둘러볼 수 있다. */
+  function renderSchoolChips() {
+    $("#school-chips").replaceChildren(...schoolList.map((k) => el("button", {
+      class: k === browseSchool ? "active" : "", type: "button",
+      onclick: () => { browseSchool = k; loadDocs(); },
+    }, `${k} ${schoolDocCount[k] ? schoolDocCount[k] : ""}`.trim())));
+    const c = schoolContacts[browseSchool];
+    const box = $("#contact-box");
+    box.hidden = !c;
+    if (c) box.replaceChildren(el("span", {}, `${schoolLabel(browseSchool)} 학사 문의 · ${c.office}`), telLink(c.phone));
+  }
+
   async function loadDocs() {
     const list = $("#doc-list");
     list.replaceChildren(el("span", { class: "spinner" }));
+    $("#school-browser").hidden = listMode !== "school";
     try {
       const docs = await (await api("/api/documents")).json();
-      list.replaceChildren(...(docs.length ? docs.map(docRow) : [el("p", { class: "notice" }, "아직 자료가 없습니다.")]));
       // 업로드 한도 진행률 갱신 (서버 응답에서 내 자료는 scope === "user")
-      const mine = docs.filter((d) => d.scope === "user").length;
-      $("#quota-text").textContent = `${mine} / ${MAX_DOCS}개`;
-      $("#quota-bar").style.width = `${Math.min(100, (mine / MAX_DOCS) * 100)}%`;
+      const mineDocs = docs.filter((d) => d.scope === "user");
+      $("#quota-text").textContent = `${mineDocs.length} / ${MAX_DOCS}개`;
+      $("#quota-bar").style.width = `${Math.min(100, (mineDocs.length / MAX_DOCS) * 100)}%`;
+
+      let shown;
+      if (listMode === "school") {
+        renderSchoolChips();
+        shown = docs.filter((d) => d.scope === "school" && d.filename.split("_")[0] === browseSchool);
+        $("#list-count").textContent = `${schoolLabel(browseSchool)} ${shown.length}종`;
+        list.replaceChildren(...(shown.length ? shown.map(docRow) : [el("p", { class: "notice" }, "이 학교 자료가 아직 없습니다.")]));
+      } else {
+        shown = mineDocs;
+        $("#list-count").textContent = `${shown.length}개`;
+        list.replaceChildren(...(shown.length ? shown.map(docRow)
+          : [el("p", { class: "notice" }, "아직 올린 자료가 없어요. 왼쪽에서 PDF를 올리면 '내 자료' 범위로 질문할 수 있어요.")]));
+      }
     } catch (err) { list.replaceChildren(el("p", { class: "error" }, err.message)); }
   }
 
-  /** 자료 한 줄: PDF 아이콘 + 파일명 + 배지, 내 자료에만 삭제 버튼 */
+  /** 자료 한 줄: PDF 아이콘 + 파일명 + 배지. 학교 자료는 누르면 원문이 열리고, 내 자료는 삭제 버튼 */
   function docRow(d) {
     const isSchool = d.scope === "school";
+    // 학교 자료 파일명 '계명대_휴학_안내_2027-1.pdf' → '휴학 안내 2027-1' 로 읽기 쉽게
+    const title = isSchool ? d.filename.replace(/\.pdf$/i, "").split("_").slice(1).join(" ") : d.filename;
     const label = el("div", { class: "doc-name" },
       el("span", { class: "doc-icon" }, "PDF"),
       el("div", { style: "min-width:0" },
-        el("span", { class: "fname", title: d.filename }, d.filename),
+        el("span", { class: "fname", title: d.filename }, title),
         el("span", { class: `badge${isSchool ? " school" : ""}` }, isSchool ? "학교 자료" : "내 자료"),
         el("span", { class: "badge" }, `${d.pages}쪽`)));
+    if (isSchool) {
+      const open = () => openSource({ document_id: d.id, page: 1 });
+      return el("div", { class: "doc clickable", role: "button", tabindex: "0", title: "원문 열기", onclick: open,
+        onkeydown: (e) => { if (e.key === "Enter") open(); } }, label, el("span", { class: "open" }, "열기 ›"));
+    }
     const row = el("div", { class: "doc" }, label);
     if (d.scope === "user") {
       row.append(el("button", { class: "btn ghost", onclick: async (e) => {
@@ -741,7 +875,7 @@
       const doc = await (await api("/api/documents", { method: "POST", body: form })).json();
       status.textContent = `✓ 완료: ${doc.filename} (${doc.pages}쪽). 이제 '내 자료' 범위로 질문할 수 있습니다.`;
       fileInput.value = ""; showPicked();
-      loadDocs();
+      $('[data-list="mine"]').click();   // 방금 올린 파일이 보이도록 '내 자료' 목록으로
     } catch (err) {
       status.replaceChildren(el("span", { class: "error" }, err.message));
     } finally { btn.disabled = false; }

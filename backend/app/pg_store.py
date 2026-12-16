@@ -10,6 +10,7 @@ store.py(SQLite)와 같은 메서드를 같은 입출력으로 제공한다. 그
 
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timedelta, timezone
 
 from psycopg.rows import tuple_row
@@ -21,6 +22,7 @@ from .retriever import IndexedChunk
 from .store import SCHOOL_OWNER, DocumentRow
 
 REQUIRED_TABLES = ("documents", "chunks", "chat_logs", "feedback")
+log = logging.getLogger("app.pg_store")
 
 
 class SchemaMissingError(RuntimeError):
@@ -62,6 +64,25 @@ class PgStore:
                 f"DB에 테이블이 없습니다: {', '.join(sorted(missing))}. "
                 "Supabase SQL Editor에서 database/supabase_schema.sql 을 먼저 실행하세요."
             )
+        self._has_school = self._ensure_column("chat_logs", "school", "text")
+
+    def _ensure_column(self, table: str, column: str, sql_type: str) -> bool:
+        """예전 스키마로 만든 DB에 새 열을 추가한다. 권한이 없으면 열 없이 동작한다 (로그에 학교만 빠짐)."""
+        with self._pool.connection() as conn:
+            exists = conn.execute(
+                "SELECT 1 FROM information_schema.columns WHERE table_schema = 'public'"
+                " AND table_name = %s AND column_name = %s", (table, column)
+            ).fetchone()
+            if exists:
+                return True
+            try:
+                with conn.transaction():
+                    conn.execute(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column} {sql_type}")
+                return True
+            except Exception as exc:  # noqa: BLE001 - 권한 부족 등. 서비스는 계속 돌아야 한다.
+                log.warning("%s.%s 열을 추가하지 못했습니다 (%s). schema 파일을 다시 실행하세요.",
+                            table, column, type(exc).__name__)
+                return False
 
     # ---------- 문서 ----------
     _DOC_COLS = "id::text, owner_id, scope, filename, pages, created_at"
@@ -128,16 +149,30 @@ class PgStore:
     # ---------- 로그·피드백 ----------
     def add_log(self, *, owner_id: str, scope: str, user_input: str, ai_output: str, found: bool,
                 sources: list[dict], latency_ms: int, prompt_version: str, generator: str,
-                verified: bool | None, error: str | None, answer_mode: str | None = None) -> int:
+                verified: bool | None, error: str | None, answer_mode: str | None = None,
+                school: str | None = None) -> int:
+        cols = ("owner_id, scope, user_input, ai_output, found, sources_json,"
+                " latency_ms, prompt_version, generator, verified, error, answer_mode")
+        values = [owner_id, scope, user_input, ai_output, found, Jsonb(sources), latency_ms,
+                  prompt_version, generator, verified, error, answer_mode]
+        if self._has_school:
+            cols += ", school"
+            values.append(school)
+        marks = ",".join(["%s"] * len(values))
         with self._pool.connection() as conn, conn.transaction():
-            row = conn.execute(
-                "INSERT INTO chat_logs (owner_id, scope, user_input, ai_output, found, sources_json,"
-                " latency_ms, prompt_version, generator, verified, error, answer_mode)"
-                " VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id",
-                (owner_id, scope, user_input, ai_output, found, Jsonb(sources), latency_ms,
-                 prompt_version, generator, verified, error, answer_mode),
-            ).fetchone()
+            row = conn.execute(f"INSERT INTO chat_logs ({cols}) VALUES ({marks}) RETURNING id", values).fetchone()
         return int(row[0])
+
+    def recent_questions(self, days: int = 30, limit: int = 5000) -> list[tuple[str, str, str | None]]:
+        """많이 묻는 질문 집계용 (store.py와 같은 형식)."""
+        school_col = "school" if self._has_school else "NULL"
+        with self._pool.connection() as conn:
+            rows = conn.execute(
+                f"SELECT owner_id, user_input, {school_col} FROM chat_logs"
+                " WHERE answer_mode = 'grounded' AND created_at >= now() - make_interval(days => %s)"
+                " ORDER BY id DESC LIMIT %s", (days, limit)
+            ).fetchall()
+        return [(r[0], r[1], r[2]) for r in rows]
 
     def log_owner(self, log_id: int) -> str | None:
         with self._pool.connection() as conn:

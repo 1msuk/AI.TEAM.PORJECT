@@ -4,18 +4,20 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import re
 import time
+from collections import Counter, defaultdict
 from decimal import Decimal, InvalidOperation
 from dataclasses import dataclass
 from pathlib import Path
 
 from .config import Settings
-from .llm import GENERAL, GROUNDED, NOT_FOUND, GenerationError, Generator
+from .llm import ENGLISH_DIRECTIVE, GENERAL, GROUNDED, NOT_FOUND, GenerationError, Generator
 from .pdf_loader import PdfError, chunk_pages, extract_pages
-from .schools import detect_school
+from .schools import contact_line, detect_school
 from .retriever import BM25Index, IndexedChunk, SearchHit
 from .store import SCHOOL_OWNER, DocumentRow, Store
-from .text import numbers_in, split_sentences, tokenize
+from .text import is_english, numbers_in, split_sentences, tokenize
 from .verifier import verify
 
 log = logging.getLogger("app.service")
@@ -139,9 +141,23 @@ class QAService:
 
         # 근거 인용 방식은 판단 능력이 없어 엄격한 기준, AI 생성기는 후보를 넉넉히 넘기고 판단을 맡긴다.
         is_llm = self.generator.name != "extractive"
+
+        # 영어 질문: 학교 자료가 한국어라 영어 그대로는 검색되지 않는다. AI로 한국어 검색어를 만든 뒤
+        # 검색하고, 답은 영어로 쓰게 지시한다. 번역에 실패하면 영어 원문으로 검색한다 (대개 '찾지 못함').
+        english = is_english(question)
+        search_query, ask_text = question, question
+        if english:
+            translate = getattr(self.generator, "translate_query", None)
+            if translate:
+                try:
+                    search_query = translate(question) or question
+                except GenerationError as exc:
+                    log.warning("영어 질문 번역 실패, 원문으로 검색: %s", exc)
+            ask_text = question + ENGLISH_DIRECTIVE.format(ko=search_query)
+
         top_k = self.settings.top_k_llm if is_llm else self.settings.top_k
         threshold = self.settings.min_coverage_llm if is_llm else self.settings.min_coverage
-        hits = self.index.search(question, self._allowed_documents(owner_id, scope, school), top_k)
+        hits = self.index.search(search_query, self._allowed_documents(owner_id, scope, school), top_k)
         relevant = [h for h in hits if h.coverage >= threshold]
         if is_llm:
             relevant = self._expand_to_pages(relevant)
@@ -150,7 +166,7 @@ class QAService:
         call_without_hits = self.settings.general_chat and is_llm
         if relevant or call_without_hits:
             try:
-                generated = self.generator.generate(question, relevant)
+                generated = self.generator.generate(ask_text, relevant)
                 # 자료가 하나도 없는데 근거형 답을 냈다면 지어낸 것이므로 버린다.
                 found = generated.found and bool(relevant)
                 if generated.mode == GENERAL:
@@ -161,7 +177,8 @@ class QAService:
                     # AI 답변 안전장치: 자료와 질문 어디에도 없는 숫자(학점, 날짜, 금액)가 있으면 지어낸 것으로 본다.
                     # 기준을 느슨하게 해 관련 낮은 자료가 넘어갈 때 "졸업 130학점 [1]" 같은 답을 막는다.
                     if is_llm:
-                        invented = unsupported_numbers(answer, [h.chunk.text for h in relevant], question)
+                        invented = unsupported_numbers(answer, [h.chunk.text for h in relevant],
+                                                       f"{question} {search_query}")
                         if invented:
                             log.warning("근거에 없는 숫자가 있어 답변을 버림: %s", sorted(invented))
                             found = False
@@ -178,11 +195,7 @@ class QAService:
         if error:
             mode = "error"
         if not found and mode != GENERAL:
-            answer = (
-                "답변을 만드는 중 문제가 생겼습니다. 잠시 후 다시 시도해 주세요."
-                if error
-                else f"등록된 자료에서 관련 내용을 찾지 못했습니다. {self.settings.not_found_contact}"
-            )
+            answer = self._fallback_message(school, english=english, error=bool(error))
             sources = []
 
         latency_ms = int((time.perf_counter() - started) * 1000)
@@ -190,6 +203,7 @@ class QAService:
             owner_id=owner_id, scope=scope, user_input=question, ai_output=answer, found=found,
             sources=sources, latency_ms=latency_ms, prompt_version=self.settings.prompt_version,
             generator=self.generator.name, verified=verified, error=error, answer_mode=mode,
+            school=school or None,
         )
         return {
             "answer": answer,
@@ -197,10 +211,55 @@ class QAService:
             "found": found,
             "mode": mode,  # grounded(자료 근거) / general(일반 대화, 근거 없음) / not_found / error
             "school": school or None,  # 이번 질문에 적용한 학교 (질문에서 알아들은 학교 포함). 없으면 전체
+            "lang": "en" if english else "ko",
             "log_id": log_id,
             "latency_ms": latency_ms,
             "prompt_version": self.settings.prompt_version,
         }
+
+    def _fallback_message(self, school: str | None, *, english: bool, error: bool) -> str:
+        """찾지 못함·오류 안내. 학교를 알면 그 학교 학사 담당 부서 전화번호를 알려 준다."""
+        if english:
+            if error:
+                return "Something went wrong while writing the answer. Please try again in a moment."
+            return ("I couldn't find this in the registered university documents. "
+                    + contact_line(school, english=True))
+        if error:
+            return "답변을 만드는 중 문제가 생겼습니다. 잠시 후 다시 시도해 주세요."
+        return "등록된 자료에서 관련 내용을 찾지 못했습니다. " + contact_line(
+            school, fallback=self.settings.not_found_contact)
+
+    # ---------- 많이 묻는 질문 ----------
+    def popular_questions(self, school: str | None = None, limit: int = 5) -> list[dict]:
+        """최근 질문을 모아 많이 물은 순서로 돌려준다.
+
+        다른 사용자에게 보이는 목록이므로 아래 조건을 모두 만족한 질문만 쓴다.
+          - 학교 자료를 근거로 답한 질문 (일반 대화·찾지 못함·오류 제외: 장난·개인 사정 질문이 걸러짐)
+          - 서로 다른 사용자 POPULAR_MIN_USERS명 이상이 물은 질문 (한 사람이 반복해서 순위를 올릴 수 없음)
+          - 전화번호·학번처럼 긴 숫자나 이메일이 없는 질문, 길이 4~60자
+        같은 질문은 띄어쓰기·물음표를 무시하고 묶고, 가장 많이 쓰인 표현을 보여 준다.
+        """
+        rows = self.store.recent_questions(self.settings.popular_days)
+        users: dict[str, set[str]] = defaultdict(set)
+        texts: dict[str, Counter] = defaultdict(Counter)
+        for owner, text, row_school in rows:
+            if school and row_school != school:
+                continue
+            text = (text or "").strip()
+            if not _shareable(text):
+                continue
+            key = _question_key(text)
+            users[key].add(owner)
+            texts[key][text] += 1
+        ranked = sorted(
+            (k for k in users if len(users[k]) >= self.settings.popular_min_users),
+            key=lambda k: (len(users[k]), sum(texts[k].values())), reverse=True,
+        )
+        return [
+            {"question": texts[k].most_common(1)[0][0], "users": len(users[k]),
+             "tag": question_tag(texts[k].most_common(1)[0][0])}
+            for k in ranked[:limit]
+        ]
 
     def _expand_to_pages(self, hits: list[SearchHit]) -> list[SearchHit]:
         """조각 대신 그 조각이 있는 쪽 전체를 넘긴다. 같은 쪽은 한 번만, 검색 순위는 유지한다.
@@ -233,6 +292,38 @@ class QAService:
         if self.store.log_owner(log_id) != owner_id:
             raise NotFoundError("답변 기록을 찾을 수 없습니다.")
         self.store.upsert_feedback(log_id, owner_id, rating, (comment or "").strip() or None)
+
+
+_LONG_NUMBER = re.compile(r"\d[\d\- ]{5,}\d")
+
+
+def _shareable(text: str) -> bool:
+    """많이 묻는 질문에 보여 줘도 되는지 (개인정보가 섞였을 만한 질문은 뺀다)."""
+    return 4 <= len(text) <= 60 and "@" not in text and not _LONG_NUMBER.search(text)
+
+
+def _question_key(text: str) -> str:
+    """띄어쓰기·문장부호·대소문자를 무시한 비교용 값 ("휴학 신청 언제야?" == "휴학신청 언제야")."""
+    return re.sub(r"[\s?!.,~…·'\"]+", "", text.lower())
+
+
+_TAG_RULES = (
+    ("장학", ("장학", "scholarship")),
+    ("학적", ("휴학", "복학", "자퇴", "제적", "군", "전역", "leave", "return")),
+    ("성적", ("성적", "학사경고", "평점", "grade", "gpa")),
+    ("수강", ("수강", "학점", "course", "credit")),
+    ("일정", ("일정", "시험", "고사", "언제", "기간", "exam", "when")),
+    ("문의", ("문의", "전화", "연락", "contact", "phone")),
+)
+
+
+def question_tag(text: str) -> str:
+    """질문 분류 표시(화면의 색 꼬리표). 앞의 규칙이 우선한다."""
+    low = text.lower()
+    for tag, words in _TAG_RULES:
+        if any(w in low for w in words):
+            return tag
+    return "기타"
 
 
 def school_of(filename: str) -> str:

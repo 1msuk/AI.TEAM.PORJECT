@@ -127,3 +127,16 @@ def split_sentences(text: str) -> list[str]:
 def numbers_in(text: str) -> set[str]:
     """날짜·학점처럼 틀리면 안 되는 숫자를 비교하기 위해 추출한다."""
     return set(re.findall(r"\d+(?:\.\d+)?", text))
+
+
+_HANGUL_RE = re.compile(r"[가-힣ㄱ-ㅎㅏ-ㅣ]")
+_LATIN_RE = re.compile(r"[A-Za-z]")
+
+
+def is_english(text: str) -> bool:
+    """영어 질문인지 판단한다. 한글이 한 글자도 없고 영문자가 3자 이상이면 영어로 본다.
+
+    "휴학 deadline 언제야"처럼 섞인 질문은 한국어로 본다 (답도 한국어가 자연스럽다).
+    """
+    text = text or ""
+    return not _HANGUL_RE.search(text) and len(_LATIN_RE.findall(text)) >= 3
