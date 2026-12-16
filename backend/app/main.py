@@ -33,6 +33,7 @@ WEB_DIR = ROOT_DIR / "frontend"
 class AskIn(BaseModel):
     question: str = Field(..., max_length=2000)
     scope: str = "all"
+    school: str | None = Field(None, max_length=40, description="학교 이름(파일명 앞부분). 비우면 전체 학교")
 
 
 class FeedbackIn(BaseModel):
@@ -83,7 +84,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/api/ask")
     def ask(body: AskIn, user: str = Depends(user_dep), svc: QAService = Depends(service_dep)):
-        return svc.ask(user, body.question, body.scope)
+        return svc.ask(user, body.question, body.scope, body.school)
+
+    @app.get("/api/schools")
+    def schools(svc: QAService = Depends(service_dep)):
+        return {"schools": svc.schools()}
 
     @app.post("/api/feedback", status_code=204)
     def feedback(body: FeedbackIn, user: str = Depends(user_dep), svc: QAService = Depends(service_dep)):

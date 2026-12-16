@@ -35,13 +35,33 @@ from app.store import Store  # noqa: E402
 log = logging.getLogger("app.streamlit")
 
 SCOPE_LABELS = {"all": "전체", "school": "학교 자료", "mine": "내 자료"}
-FAQ = [
-    ("수강 정정 기간 언제야?", "일정"),
-    ("휴학하려면 뭐 해야 돼?", "휴학"),
-    ("성적우수장학금 받으려면 평점 몇 이상이야?", "장학"),
-    ("한 학기에 최대 몇 학점까지 신청할 수 있어?", "수강"),
-    ("중간고사 언제야?", "일정"),
-]
+ALL_SCHOOLS = "__all__"
+DEFAULT_SCHOOL = "대구가톨릭대"
+SCHOOL_NAMES = {  # 파일명 앞부분 -> 화면에 보일 정식 이름
+    "대구가톨릭대": "대구가톨릭대학교",
+    "계명대": "계명대학교",
+    "대구대": "대구대학교",
+    "경북대": "경북대학교",
+    "영남대": "영남대학교",
+    "금오공대": "금오공과대학교",
+}
+DATA_CHECKED = "2026-12-16"  # data/schools/src 원문을 공식 홈페이지와 대조한 날짜
+# 학교마다 실제 자료로 답이 나오는 질문만 넣는다 (자료가 많은 대구가톨릭대는 규정 위주).
+FAQ_BY_SCHOOL: dict[str, list[str]] = {
+    "대구가톨릭대": [
+        "휴학은 최대 몇 학기까지 할 수 있어?",
+        "한 학기 최대 몇 학점 신청 가능해?",
+        "학사경고 기준이 뭐야?",
+        "수강포기는 몇 과목까지 돼?",
+        "기말고사 언제야?",
+    ],
+    "대구대": ["2학기 수강신청 언제야?", "2학기 기말고사 언제야?", "수강포기 신청기간 언제야?", "휴학 신청기간 언제야?"],
+    "경북대": ["2학기 수강신청 언제야?", "2학기 기말고사 언제야?", "1학기 중간고사 언제야?"],
+    "계명대": ["1학기 수강신청 언제야?", "1학기 수강정정 언제야?", "2학기 등록기간 언제야?"],
+    "영남대": ["2학기 수강정정 언제야?", "2학기 수강취소 언제야?"],
+    "금오공대": ["2학기 수강신청 언제야?", "2027학년도 1학기 수강신청 언제야?", "등록기간 언제야?"],
+}
+FAQ_DEFAULT = ["2학기 수강신청 언제야?", "2학기 기말고사 언제야?", "1학기 수강신청 언제야?"]
 
 CSS = """
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -51,6 +71,8 @@ CSS = """
 :root {
   --ink: #0a0a0a; --muted: #6b6b6b; --line: #e6e4df; --paper: #fafaf9; --card: #ffffff;
   --violet: #6d28d9; --violet-weak: #f1ebff; --ok: #15803d; --warn: #b45309;
+  --r-lg: 22px; --r-md: 16px; --r-sm: 12px; --soft-line: #e9e6e0;
+  --shadow: 0 1px 2px rgba(17,17,17,.04), 0 8px 24px rgba(17,17,17,.06);
   --font: "Libre Franklin", "Pretendard", system-ui, -apple-system, "Noto Sans KR", sans-serif;
 }
 html, body, [class*="css"], .stApp, .stMarkdown, button, input, textarea { font-family: var(--font) !important; }
@@ -79,9 +101,8 @@ html, body, [class*="css"], .stApp, .stMarkdown, button, input, textarea { font-
 .stat .cap { font-size: 12px; color: var(--muted); margin-top: 6px; }
 
 /* 기능 패널 01·02·03 */
-.panels { display:grid; grid-template-columns: repeat(3, 1fr); gap:0; margin: 56px 0 8px; border:1px solid var(--ink); }
-.panel { padding: 22px 20px 24px; background: var(--card); min-height: 190px; display:flex; flex-direction:column; }
-.panel + .panel { border-left:1px solid var(--ink); }
+.panels { display:grid; grid-template-columns: repeat(3, 1fr); gap:14px; margin: 56px 0 8px; }
+.panel { padding: 24px 22px 24px; background: var(--card); min-height: 190px; display:flex; flex-direction:column; border:1px solid var(--soft-line); border-radius: var(--r-lg); box-shadow: var(--shadow); }
 .panel .no { font-size: 13px; font-weight:700; color: var(--muted); }
 .panel h3 { font-size: 26px; font-weight: 800; letter-spacing: -.04em; margin: 18px 0 8px; line-height:1.1; }
 .panel p { font-size: 14px; color: #444; line-height:1.6; margin:0 0 14px; flex:1; }
@@ -105,37 +126,50 @@ html, body, [class*="css"], .stApp, .stMarkdown, button, input, textarea { font-
 .react-aria-SelectionIndicator, .stTabs [data-baseweb="tab-highlight"] { background: var(--violet) !important; height: 3px !important; }
 .stTabs [data-baseweb="tab-list"], [role="tablist"] { border-bottom: 1px solid var(--ink); }
 .stTabs [data-baseweb="tab-panel"], [role="tabpanel"] { padding-top: 26px; }
-/* 입력·버튼 */
-.stTextInput input, .stTextArea textarea { border-radius: 0 !important; border: 1px solid var(--ink) !important; background: #fff !important; font-size: 16px !important; padding: 14px !important; }
-.stTextInput input:focus { box-shadow: 0 0 0 3px var(--violet-weak) !important; border-color: var(--violet) !important; }
+/* 질문 상자: 둥근 카드 안에 둥근 입력칸 */
+[data-testid="stForm"] { background:#fff; border:1px solid var(--soft-line) !important; border-radius: var(--r-lg) !important; padding: 18px 18px 10px !important; box-shadow: var(--shadow); }
+[data-testid="stTextInputRootElement"], [data-testid="stTextAreaRootElement"], .stTextInput [data-baseweb="input"], .stTextArea [data-baseweb="textarea"] { border-radius: var(--r-md) !important; border: 1.5px solid var(--soft-line) !important; background: #faf9f7 !important; transition: border-color .15s ease, box-shadow .15s ease, background .15s ease; overflow: hidden; }
+[data-testid="stTextInputRootElement"]:focus-within, [data-testid="stTextAreaRootElement"]:focus-within, .stTextInput [data-baseweb="input"]:focus-within, .stTextArea [data-baseweb="textarea"]:focus-within { border-color: #a78bfa !important; background:#fff !important; box-shadow: 0 0 0 4px var(--violet-weak) !important; }
+.stTextInput input, .stTextArea textarea { border: 0 !important; background: transparent !important; font-size: 16px !important; padding: 15px 16px !important; }
+.stTextInput input::placeholder { color: #a3a09a; }
+[data-testid="InputInstructions"] { display:none; }
+/* 학교 선택 상자 */
+.stSelectbox .react-aria-ComboBox > div, .stSelectbox [data-baseweb="select"] > div { border-radius: var(--r-md) !important; border: 1.5px solid var(--soft-line) !important; background:#fff !important; min-height: 46px; font-weight:600; }
+.stSelectbox .react-aria-ComboBox > div:focus-within, .stSelectbox [data-baseweb="select"] > div:focus-within { border-color:#a78bfa !important; box-shadow: 0 0 0 4px var(--violet-weak) !important; }
+/* 자료 범위 라디오를 둥근 칩처럼 */
+.stRadio [role="radiogroup"] { gap: 6px; flex-wrap: wrap; }
+.stRadio [role="radiogroup"] label { background:#f4f2ee; border-radius:999px; padding: 6px 14px 6px 10px; margin:0 !important; }
+.stRadio [role="radiogroup"] label:has(input:checked) { background: var(--violet-weak); color: var(--violet); }
+.stRadio [role="radiogroup"] label p { font-size: 14px; font-weight: 600; }
 .stButton button, .stFormSubmitButton button, .stDownloadButton button {
-  border-radius: 999px; font-weight: 700; letter-spacing: -.01em; border: 1px solid var(--ink); background: #fff; color: var(--ink); padding: .45rem 1.2rem; }
-.stFormSubmitButton button[kind="primaryFormSubmit"], .stButton button[kind="primary"] { background: var(--ink); color:#fff; }
+  border-radius: 999px; font-weight: 700; letter-spacing: -.01em; border: 1.5px solid var(--soft-line); background: #fff; color: var(--ink); padding: .5rem 1.25rem; transition: background .15s ease, color .15s ease, transform .1s ease; }
+.stFormSubmitButton button[kind="primaryFormSubmit"], .stButton button[kind="primary"] { background: var(--ink); color:#fff; border-color: var(--ink); min-height: 46px; }
 .stFormSubmitButton button:hover, .stButton button:hover { background: var(--violet); color:#fff; border-color: var(--violet); }
-[data-testid="stForm"] { border: 0; padding: 0; }
-
+.stFormSubmitButton button:active, .stButton button:active { transform: scale(.98); }
 /* 자주 묻는 질문 버튼을 목록처럼 */
-[class*="st-key-faq_"] .stButton button { justify-content:flex-start !important;  width:100%; justify-content:flex-start; text-align:left; border-radius:0; border:0; border-bottom:1px solid var(--line); background: transparent; padding: 14px 2px; font-weight:600; }
-[class*="st-key-faq_"] .stButton button:hover { background: transparent; color: var(--violet); border-color: var(--line); }
+[class*="st-key-faq_"] .stButton button { justify-content:flex-start !important; width:100%; text-align:left; border-radius: var(--r-md); border:1px solid var(--soft-line); background:#fff; padding: 13px 16px; font-weight:600; box-shadow: 0 1px 2px rgba(17,17,17,.04); }
+[class*="st-key-faq_"] .stButton button:hover { background: var(--violet-weak); color: var(--violet); border-color: #ddd0fb; }
 
 /* 답변 */
 .q-echo { font-size: 13px; color: var(--muted); margin: 8px 0 6px; }
 .q-echo b { color: var(--ink); }
-.answer { background: #fff; border: 1px solid var(--ink); border-left: 6px solid var(--violet); padding: 20px 22px; font-size: 17px; line-height: 1.7; letter-spacing:-.01em; }
+.answer { background: #fff; border: 1px solid var(--soft-line); border-left: 6px solid var(--violet); border-radius: var(--r-lg); box-shadow: var(--shadow); padding: 22px 24px; font-size: 17px; line-height: 1.7; letter-spacing:-.01em; }
 .answer.miss { border-left-color: var(--warn); color: #5b3a10; }
-.src { display:grid; grid-template-columns: 44px 1fr; gap: 10px; border-bottom:1px solid var(--line); padding: 14px 0; }
+.src { display:grid; grid-template-columns: 44px 1fr; gap: 10px; background:#fff; border:1px solid var(--soft-line); border-radius: var(--r-md); padding: 14px 16px; margin-top: 10px; }
 .src .i { font-weight:800; color: var(--violet); font-size: 14px; }
 .src .f { font-weight:700; font-size: 14px; }
 .src .f small { color: var(--muted); font-weight:600; margin-left:6px; }
 .src .x { font-size: 13px; color:#444; margin-top:4px; line-height:1.6; }
 .meta-line { font-size:12px; color: var(--muted); margin: 10px 0 4px; }
-.empty { border:1px dashed #cfccc5; padding: 36px 20px; text-align:center; color: var(--muted); font-size:14px; }
+.empty { border:1.5px dashed #d9d5cd; border-radius: var(--r-lg); background:#fff; padding: 36px 20px; text-align:center; color: var(--muted); font-size:14px; }
 
 /* 사이드 상자 */
-[class*="st-key-faq_"] { margin-bottom: -14px; }
-[class*="st-key-faq_"] .stButton, [class*="st-key-faq_"] .stButton > div, [class*="st-key-faq_"] .stTooltipHoverTarget { width: 100% !important; }
+[class*="st-key-faq_"] { margin-bottom: -6px; width: 100% !important; }
+[class*="st-key-faq_"] .stButton, [class*="st-key-faq_"] .stButton > div, [class*="st-key-faq_"] .stTooltipHoverTarget, [class*="st-key-faq_"] .stButton button { width: 100% !important; }
 [class*="st-key-faq_"] .stButton button p { font-size: 15px; }
-.tip { background: var(--ink); color:#fff; padding: 18px 20px; margin-top: 30px; }
+[class*="st-key-faq_"] .stButton button > div { justify-content:flex-start !important; width:100%; }
+[class*="st-key-faq_"] .stButton button p { text-align:left; }
+.tip { background: var(--ink); color:#fff; padding: 20px 22px; margin-top: 24px; border-radius: var(--r-lg); }
 .tip .label { color:#bdbdbd; } .tip h4 { margin: 8px 0 6px; font-size: 18px; letter-spacing:-.02em; }
 .tip p { margin:0; font-size:13px; color:#d6d6d6; line-height:1.6; }
 
@@ -145,9 +179,11 @@ html, body, [class*="css"], .stApp, .stMarkdown, button, input, textarea { font-
 .doc .sub { font-size: 12px; color: var(--muted); margin-top:2px; }
 .chip { font-size:11px; font-weight:700; padding:3px 9px; border-radius:999px; background: var(--violet-weak); color: var(--violet); margin-left:8px; }
 .chip.gray { background:#efede8; color:#555; }
+.school-note { font-size:12.5px; color: var(--muted); margin: 8px 2px 0; line-height:1.6; }
+.school-note b { color: var(--ink); }
 
 /* 대시보드 숫자 */
-[data-testid="stMetric"] { background:#fff; border:1px solid var(--ink); padding: 16px 18px; }
+[data-testid="stMetric"] { background:#fff; border:1px solid var(--soft-line); border-radius: var(--r-lg); box-shadow: var(--shadow); padding: 16px 18px; }
 [data-testid="stMetricValue"] { font-size: 34px !important; font-weight: 800 !important; letter-spacing: -.04em; }
 [data-testid="stMetricLabel"] p { font-size: 12px !important; font-weight:700 !important; letter-spacing:.06em; text-transform: uppercase; color: var(--muted) !important; }
 
@@ -155,7 +191,6 @@ html, body, [class*="css"], .stApp, .stMarkdown, button, input, textarea { font-
 
 @media (max-width: 760px) {
   .panels, .steps { grid-template-columns: 1fr; }
-  .panel + .panel { border-left:0; border-top:1px solid var(--ink); }
   .step { margin-bottom: 14px; }
   .stats .num { font-size: 30px; }
 }
@@ -239,28 +274,60 @@ def render_intro(service: QAService, user: str) -> None:
 
 
 # ---------------------------------------------------------------- 질문하기
-def run_ask(service: QAService, user: str, question: str, scope: str) -> None:
+def school_label(key: str) -> str:
+    return "전체 학교" if key == ALL_SCHOOLS else SCHOOL_NAMES.get(key, key)
+
+
+def pick_school(service: QAService, user: str) -> str | None:
+    """학교 선택 상자. 학교 이름이 붙은 자료가 없으면(가상 자료) 상자를 숨기고 None을 돌려준다."""
+    schools = service.schools()
+    if not schools:
+        return None
+    ordered = sorted(schools, key=lambda k: (k != DEFAULT_SCHOOL, list(SCHOOL_NAMES).index(k) if k in SCHOOL_NAMES else 99))
+    options = ordered + [ALL_SCHOOLS]
+    col, note_col = st.columns([1, 1.6], gap="large")
+    with col:
+        st.markdown('<div class="label"><b>(00)</b> 학교 선택</div>', unsafe_allow_html=True)
+        choice = st.selectbox("학교", options, format_func=school_label, key="school", label_visibility="collapsed")
+    docs = [d for d in service.store.list_documents(user) if d.scope == "school"]
+    if choice != ALL_SCHOOLS:
+        docs = [d for d in docs if d.filename.startswith(f"{choice}_")]
+    names = ", ".join(esc(d.filename.split("_", 1)[1].removesuffix(".pdf").replace("_", " ")) for d in docs[:6])
+    with note_col:
+        st.markdown(
+            f'<div style="height:22px"></div><div class="school-note"><b>{esc(school_label(choice))}</b> 자료 {len(docs)}종'
+            f'{" · " + names if choice != ALL_SCHOOLS else ""}<br>각 대학 공식 홈페이지에서 {DATA_CHECKED}에 확인한 내용입니다.</div>',
+            unsafe_allow_html=True,
+        )
+    if st.session_state.get("school_prev") not in (None, choice):
+        st.session_state.pop("result", None)  # 학교를 바꾸면 이전 학교 답변은 지운다
+    st.session_state["school_prev"] = choice
+    return None if choice == ALL_SCHOOLS else choice
+
+
+def run_ask(service: QAService, user: str, question: str, scope: str, school: str | None = None) -> None:
     st.session_state.pop("result", None)
     try:
         with st.spinner("자료에서 근거를 찾는 중입니다..."):
-            st.session_state["result"] = service.ask(user, question, scope)
+            st.session_state["result"] = service.ask(user, question, scope, school)
             st.session_state["asked"] = question.strip()
     except UserInputError as exc:
         st.warning(str(exc))
 
 
 def render_ask(service: QAService, user: str) -> None:
+    school = pick_school(service, user)
     main_col, side_col = st.columns([1.6, 1], gap="large")
 
     with side_col:
         st.markdown('<div class="label"><b>(FAQ)</b> 많이 묻는 질문</div>', unsafe_allow_html=True)
         with st.container(key="faq"):  # .st-key-faq 로 이 목록의 버튼만 스타일 적용
-            for i, (question, _tag) in enumerate(FAQ, start=1):
+            for i, question in enumerate(FAQ_BY_SCHOOL.get(school or "", FAQ_DEFAULT), start=1):
                 if st.button(f"{i:02d}　{question}", key=f"faq_{i}"):
                     st.session_state["pending"] = question
         st.markdown(
             '<div class="tip"><div class="label">TIP</div><h4>질문은 구체적으로</h4>'
-            '<p>"장학금" 대신 "성적우수장학금 평점 기준"처럼 물으면 근거를 더 정확히 찾습니다. '
+            '<p>"장학금" 대신 "학과 장학금 성적 기준"처럼 물으면 근거를 더 정확히 찾습니다. '
             '답은 참고용이며, 최종 확인은 학과 사무실에서 해 주세요.</p></div>',
             unsafe_allow_html=True,
         )
@@ -269,7 +336,7 @@ def render_ask(service: QAService, user: str) -> None:
         st.markdown('<div class="label"><b>(01)</b> 질문하기</div>', unsafe_allow_html=True)
         with st.form("ask_form"):
             question = st.text_input("질문", max_chars=service.settings.max_question_chars,
-                                     placeholder="예: 수강 정정 기간이 언제야?", label_visibility="collapsed")
+                                     placeholder="궁금한 학사 규정을 물어보세요. 예: 휴학은 최대 몇 학기까지 할 수 있어?", label_visibility="collapsed")
             scope_col, button_col = st.columns([3, 1])
             with scope_col:
                 scope = st.radio("자료 범위", list(SCOPE_LABELS), format_func=SCOPE_LABELS.get,
@@ -279,9 +346,9 @@ def render_ask(service: QAService, user: str) -> None:
 
         pending = st.session_state.pop("pending", None)
         if submitted:
-            run_ask(service, user, question, scope)
+            run_ask(service, user, question, scope, school)
         elif pending:
-            run_ask(service, user, pending, "all")
+            run_ask(service, user, pending, "all", school)
 
         result = st.session_state.get("result")
         if not result:
@@ -313,7 +380,7 @@ def render_result(service: QAService, user: str, result: dict) -> None:
 
 def render_feedback(service: QAService, user: str, log_id: int) -> None:
     with st.form(f"feedback_{log_id}"):
-        rate_col, comment_col, send_col = st.columns([1.3, 2.2, 1])
+        rate_col, comment_col, send_col = st.columns([1.9, 2, 0.9], vertical_alignment="center")
         with rate_col:
             rating = st.radio("평가", [1, -1], horizontal=True, label_visibility="collapsed",
                               format_func=lambda v: "도움이 됨" if v == 1 else "아쉬움")
@@ -321,7 +388,7 @@ def render_feedback(service: QAService, user: str, log_id: int) -> None:
             comment = st.text_input("이유", max_chars=500, placeholder="이유 (선택)",
                                     label_visibility="collapsed")
         with send_col:
-            sent = st.form_submit_button("의견 보내기", width="stretch")
+            sent = st.form_submit_button("보내기", width="stretch")
         if sent:
             try:
                 service.feedback(user, log_id, rating, comment)
@@ -417,8 +484,8 @@ def main() -> None:
     with stats_tab:
         render_stats(service)
     st.markdown(
-        '<div class="foot"><span>기본 자료는 시연용 가상대학교 자료이며 실제 학교 기준이 아닙니다.</span>'
-        '<span>답변은 참고용 · 최종 확인은 학과 사무실</span></div>',
+        '<div class="foot"><span>학교 자료는 각 대학 공식 홈페이지 내용을 옮긴 것입니다(확인일 2026-12-16). 학사 기준은 바뀔 수 있습니다.</span>'
+        '<span>답변은 참고용 · 최종 확인은 학교 공지와 학과 사무실</span></div>',
         unsafe_allow_html=True,
     )
 

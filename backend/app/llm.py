@@ -17,6 +17,8 @@ import httpx
 from .retriever import SearchHit
 from .text import split_sentences, tokenize
 
+META_MARKS = ("출처:", "확인일:", "주의:")
+
 NOT_FOUND_TOKEN = "NOT_FOUND"
 ANTHROPIC_URL = "https://api.anthropic.com/v1/messages"
 
@@ -64,6 +66,9 @@ class ExtractiveGenerator:
             for order, sentence in enumerate(split_sentences(hit.chunk.text)):
                 # 안내 문구, 마침표 없이 끝나는 짧은 줄(제목)은 답변 문장에서 뺀다
                 if sentence.startswith("※") or len(sentence) < 8 or (len(sentence) < 25 and not sentence.endswith(".")):
+                    continue
+                # 자료 머리말의 출처·확인일 줄은 근거 표시용이지 답이 아니다
+                if any(mark in sentence for mark in META_MARKS):
                     continue
                 s_tokens = set(tokenize(sentence))
                 overlap = len(q & s_tokens) / (len(q) or 1)

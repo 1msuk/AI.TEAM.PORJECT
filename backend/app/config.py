@@ -47,16 +47,20 @@ def _env_float(name: str, default: float) -> float:
         raise ValueError(f"환경변수 {name}은 숫자여야 합니다: {value!r}") from exc
 
 
+def _default_school_dir() -> str:
+    real = ROOT_DIR / "data" / "schools"
+    return str(real if any(real.glob("*.pdf")) else ROOT_DIR / "data" / "sample_school")
+
+
 @dataclass(frozen=True)
 class Settings:
     """서비스 전체 설정. 테스트에서는 필요한 값만 바꿔 새로 만든다."""
 
     db_path: Path = field(default_factory=lambda: _resolve(os.getenv("DB_PATH") or str(ROOT_DIR / "var" / "app.db")))
     upload_dir: Path = field(default_factory=lambda: _resolve(os.getenv("UPLOAD_DIR") or str(ROOT_DIR / "var" / "uploads")))
-    # 비워 두면 가상 학사 자료(data/sample_school)를 쓴다. 상대 경로는 저장소 최상위 기준이다.
-    school_data_dir: Path | None = field(
-        default_factory=lambda: _resolve(os.getenv("SCHOOL_DATA_DIR") or str(ROOT_DIR / "data" / "sample_school"))
-    )
+    # 비워 두면 실제 대학 자료(data/schools)를, 그 폴더가 없으면 가상 자료(data/sample_school)를 쓴다.
+    # 상대 경로는 저장소 최상위 기준이다. 테스트와 평가는 가상 자료를 명시해서 쓴다.
+    school_data_dir: Path | None = field(default_factory=lambda: _resolve(os.getenv("SCHOOL_DATA_DIR") or _default_school_dir()))
     prompts_dir: Path = field(default_factory=lambda: ROOT_DIR / "prompts")
     prompt_version: str = field(default_factory=lambda: os.getenv("PROMPT_VERSION") or "v1")
 
