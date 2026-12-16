@@ -120,3 +120,9 @@ def test_gemini_error_message_is_included():
     bad = httpx.Response(400, json={"error": {"message": "Invalid value at 'generation_config.thinking_config'"}})
     with pytest.raises(GenerationError, match="400.*thinking_config"):
         _gemini(lambda r: bad).generate("안녕", [])
+
+
+def test_citations_removed_without_double_spaces():
+    out = _gemini(lambda r: _reply({"text": "평점 기준은 충족합니다. [1] 반면 15학점이 필요합니다 [1].\n신청은 포털에서 합니다. [2]"})).generate(
+        "질문", _hits() + _hits())
+    assert out.text == "평점 기준은 충족합니다. 반면 15학점이 필요합니다.\n신청은 포털에서 합니다."

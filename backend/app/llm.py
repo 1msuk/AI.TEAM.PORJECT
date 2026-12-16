@@ -188,6 +188,14 @@ def _gemini_error_hint(resp: httpx.Response) -> str:
 _CITE_RE = re.compile(r"\[(\d+)\]")
 
 
+def _strip_citations(text: str) -> str:
+    """근거 번호 [1]을 지운 자리에 남는 빈칸을 정리한다 ("충족합니다.  반면" → "충족합니다. 반면")."""
+    text = _CITE_RE.sub("", text)
+    text = re.sub(r"[ \t]+([.,!?])", r"\1", text)
+    text = re.sub(r"[ \t]{2,}", " ", text)
+    return re.sub(r"[ \t]+\n", "\n", text).strip()
+
+
 _LEADING_MARKUP = re.compile(r"^[\s*_`'\"“”‘’>#-]+")
 
 
@@ -199,12 +207,12 @@ def parse_model_answer(text: str, n_hits: int) -> Generated:
         text = head
         text = re.sub(r"^\[일반\][*_`]*", GENERAL_TAG, text)
         # 일반 대화 답변: 근거가 없으므로 인용 번호를 지우고 found=False로 둔다.
-        clean = _CITE_RE.sub("", text[len(GENERAL_TAG):]).strip()
+        clean = _strip_citations(text[len(GENERAL_TAG):])
         return Generated(clean, False, [], GENERAL) if clean else Generated("", False, [], NOT_FOUND)
     if not text or NOT_FOUND_TOKEN in text:
         return Generated("", False, [], NOT_FOUND)
     cited = sorted({int(m) for m in _CITE_RE.findall(text) if 1 <= int(m) <= n_hits})
-    clean = _CITE_RE.sub("", text).strip()
+    clean = _strip_citations(text)
     return Generated(clean, True, cited)
 
 
