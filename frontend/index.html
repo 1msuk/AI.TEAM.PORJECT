@@ -148,9 +148,16 @@
   /* ==========================================================================
      5. 채팅: 내 질문 / 답변 / 근거 카드 / 피드백
      ========================================================================== */
+  /* 대화창: 고정 높이 안에서 스크롤, 메시지는 아래쪽부터 쌓임 */
+  .chat-panel { display: flex; flex-direction: column; padding-bottom: 14px; }
+  .chat-log { height: min(62vh, 620px); overflow-y: auto; display: flex; flex-direction: column; padding: 4px 6px 8px; margin: 0 -6px; background: #f8fafc; border: 1px solid var(--line); border-radius: 12px; scroll-behavior: smooth; }
+  .chat-log > :first-child { margin-top: auto; }   /* 메시지가 적을 때 아래쪽에 붙임 */
+  .chat-log .empty { border: 0; background: none; margin: auto 0; }
+  .msg-a { align-self: flex-start; max-width: 92%; margin: 0 0 6px; border-radius: 16px 16px 16px 4px; }
+  .chat-input { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px; }
   .empty { text-align: center; color: var(--muted); font-size: 14px; padding: 32px 16px; border: 1.5px dashed var(--line); border-radius: var(--radius); background: #fff; }
   .empty svg { color: #cbd5e1; margin-bottom: 8px; }
-  .msg-q { text-align: right; margin: 18px 0 8px; }
+  .msg-q { text-align: right; margin: 14px 0 6px; }
   .msg-q span { display: inline-block; background: var(--primary); color: #fff; padding: 10px 14px; border-radius: 16px 16px 4px 16px; max-width: 85%; text-align: left; line-height: 1.5; font-size: 14px; }
   .answer { line-height: 1.75; font-size: 15px; white-space: pre-wrap; }
   .answer.notfound { color: var(--warn); background: var(--accent-weak); border-radius: 10px; padding: 10px 12px; }
@@ -221,6 +228,7 @@
   @media (max-width: 860px) {
     .ask-layout, .docs-layout, .stats-row { grid-template-columns: 1fr; }
     .aside { position: static; }
+    .chat-log { height: 60vh; }
     .grid { grid-template-columns: repeat(2, 1fr); }
   }
   @media (max-width: 640px) {
@@ -282,10 +290,17 @@
     </div>
 
     <div class="ask-layout">
-      <!-- 왼쪽: 질문 입력 + 답변 목록 -->
-      <div>
-        <div class="card">
-          <div class="card-title">무엇이 궁금한가요? <small>Enter 전송 · Shift+Enter 줄바꿈</small></div>
+      <!-- 왼쪽: 대화창 (메신저처럼 새 메시지가 아래에 쌓이고, 입력창은 맨 아래) -->
+      <div class="card chat-panel" id="chat-panel">
+        <div class="card-title">대화 <small>Enter 전송 · Shift+Enter 줄바꿈</small></div>
+        <!-- 질문·답변이 쌓이는 곳 (최신이 맨 아래, 자동으로 아래로 스크롤). 비어 있으면 안내 표시 -->
+        <div id="chat" class="chat-log" aria-live="polite">
+          <div class="empty" id="chat-empty">
+            <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <div>아직 질문이 없어요. 아래 입력창에 질문하거나 자주 묻는 질문을 눌러 시작해 보세요.</div>
+          </div>
+        </div>
+        <div class="chat-input">
           <!-- 자료 범위 선택. data-scope 값이 그대로 서버의 scope 파라미터로 전송됨 -->
           <!-- 학교 선택. 값(파일명 앞부분, 예: 계명대)이 서버의 school 파라미터로 전송됨. 목록은 /api/schools 에서 받아 채움 -->
           <div class="school-row" id="school-row" hidden>
@@ -302,14 +317,6 @@
             <button class="btn" id="ask-btn" type="submit">질문</button>
           </form>
           <div class="counter"><span id="q-count">0</span>/300</div>
-        </div>
-
-        <!-- 질문·답변이 쌓이는 곳 (최신이 맨 위). 비어 있으면 안내 상자 표시 -->
-        <div id="chat">
-          <div class="empty" id="chat-empty">
-            <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-            <div>아직 질문이 없어요. 오른쪽(모바일은 아래) 자주 묻는 질문을 눌러 시작해 보세요.</div>
-          </div>
         </div>
       </div>
 
@@ -329,7 +336,7 @@
         <div class="tip">
           <b>💡 TIP</b>
           <h3>학교와 범위를 먼저 골라 보세요</h3>
-          <p>위에서 학교를 고르면 그 학교 자료만 찾아요. 강의계획서 같은 PDF를 올린 뒤 범위를 '내 자료'로 고르면 그 파일 안에서만 답해요.</p>
+          <p>입력창 위에서 학교를 고르면 그 학교 자료만 찾아요. 강의계획서 같은 PDF를 올린 뒤 범위를 '내 자료'로 고르면 그 파일 안에서만 답해요.</p>
         </div>
 
         <p class="disclaimer">답변은 올라온 자료를 기준으로 만들어집니다. 등록금 납부, 신청 마감처럼 중요한 일정은 학교 공지에서 한 번 더 확인하세요.</p>
@@ -526,7 +533,7 @@
     if (!b) return;
     q.value = b.dataset.q;
     $("#ask-form").requestSubmit();
-    q.scrollIntoView({ behavior: "smooth", block: "center" });
+    $("#chat-panel").scrollIntoView({ behavior: "smooth", block: "start" });
   });
 
   // --------------------------------------------------------------------------
@@ -590,8 +597,9 @@
     $("#chat-empty")?.remove();   // 첫 질문이면 빈 상태 안내 제거
     const askedSchool = school;
     const bubble = el("div", { class: "msg-q" }, el("span", {}, ...(askedSchool ? [el("small", { class: "school-label" }, schoolLabel(askedSchool))] : []), question));
-    const card = el("div", { class: "card" }, el("span", { class: "spinner" }), " 자료에서 찾는 중…");
-    chat.prepend(bubble, card);
+    const card = el("div", { class: "card msg-a" }, el("span", { class: "spinner" }), " 자료에서 찾는 중…");
+    chat.append(bubble, card);   // 메신저처럼 새 메시지는 맨 아래에
+    scrollChat();
     try {
       const res = await api("/api/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(askedSchool ? { question, scope, school: askedSchool } : { question, scope }) });
       const data = await res.json();
@@ -608,8 +616,15 @@
       card.replaceChildren(el("p", { class: "error" }, err.message));
     } finally {
       btn.disabled = false;
+      scrollChat();
     }
   });
+
+  /** 대화창을 맨 아래(최신 메시지)로 스크롤 */
+  function scrollChat() {
+    const chat = $("#chat");
+    requestAnimationFrame(() => { chat.scrollTop = chat.scrollHeight; });
+  }
 
   /** 답변 카드: 본문 → 근거 카드들 → 응답 시간·프롬프트 버전 → 피드백 */
   function renderAnswer(card, data) {
