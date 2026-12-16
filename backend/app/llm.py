@@ -3,10 +3,12 @@
 - ExtractiveGenerator: API 키 없이 근거 조각에서 질문과 가장 맞는 문장을 그대로 골라 답한다.
   지어낼 수 없으므로 평가의 기준선과 키 없는 시연에 쓴다.
 - AnthropicGenerator: Claude API로 근거 조각만 보고 답을 쓴다. 키는 서버 환경변수에서만 읽는다.
+- GeminiGenerator: Gemini API로 같은 일을 한다. 프롬프트·답변 형식([번호] 인용, NOT_FOUND)은 같다.
 """
 
 from __future__ import annotations
 
+import logging
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -17,12 +19,19 @@ import httpx
 from .retriever import SearchHit
 from .text import split_sentences, tokenize
 
+log = logging.getLogger("app.llm")
+
 META_MARKS = ("문서:", "출처:", "확인일:", "주의:")
 # "2. 처리 상태"처럼 번호로 시작하고 문장으로 끝나지 않는 줄은 소제목이다.
 _HEADING_RE = re.compile(r"^\d+\.\s+\D")
 
 NOT_FOUND_TOKEN = "NOT_FOUND"
+GENERAL_TAG = "[일반]"  # 프롬프트 v2: 학교 자료와 무관한 일반 대화 답변 표시
+
+# 답변 종류
+GROUNDED, GENERAL, NOT_FOUND = "grounded", "general", "not_found"
 ANTHROPIC_URL = "https://api.anthropic.com/v1/messages"
+GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
 
 class GenerationError(RuntimeError):
@@ -34,6 +43,7 @@ class Generated:
     text: str          # 사용자에게 보여 줄 답변 (근거 없음이면 빈 문자열)
     found: bool
     cited: list[int]   # 답변이 인용한 근거 번호 (1부터)
+    mode: str = GROUNDED  # grounded(자료 근거) / general(일반 대화) / not_found
 
 
 class Generator(Protocol):
@@ -50,6 +60,8 @@ def load_prompt(prompts_dir: Path, version: str) -> str:
 
 
 def format_context(hits: list[SearchHit]) -> str:
+    if not hits:
+        return "(관련 자료 없음)"
     return "\n\n".join(
         f"[{i}] 파일: {h.chunk.filename} / {h.chunk.page}쪽\n{h.chunk.text}" for i, h in enumerate(hits, start=1)
     )
@@ -80,7 +92,7 @@ class ExtractiveGenerator:
                 scored.append((overlap - 0.05 * (i - 1), i, order, sentence))
         scored.sort(key=lambda s: s[0], reverse=True)
         if not scored or scored[0][0] < 0.3:
-            return Generated("", False, [])
+            return Generated("", False, [], NOT_FOUND)
         best = scored[0][0]
         picked = [s for s in scored if s[0] >= best * 0.7][: self.max_sentences]
         picked.sort(key=lambda s: (s[1], s[2]))  # 원문 순서대로 읽히게
@@ -119,14 +131,105 @@ class AnthropicGenerator:
         return parse_model_answer(text, len(hits))
 
 
+class GeminiGenerator:
+    name = "gemini"
+
+    def __init__(self, api_key: str, model: str, system_prompt: str, timeout_s: float = 20.0,
+                 client: httpx.Client | None = None, thinking_level: str | None = "low") -> None:
+        if not api_key:
+            raise ValueError("GEMINI_API_KEY가 설정되지 않았습니다.")
+        if not model:
+            raise ValueError("GEMINI_MODEL이 설정되지 않았습니다.")
+        # 키는 주소(쿼리)가 아니라 헤더로 보낸다. 주소는 서버·프록시 로그에 남을 수 있다.
+        self._headers = {"x-goog-api-key": api_key, "content-type": "application/json"}
+        self.model, self.system_prompt = model, system_prompt
+        self.thinking_level = (thinking_level or "").strip().lower() or None
+        self._client = client or httpx.Client(timeout=timeout_s)
+
+    def generate(self, question: str, hits: list[SearchHit]) -> Generated:
+        config: dict = {"temperature": 0, "maxOutputTokens": 2048}
+        # Gemini 3 이후 모델은 답하기 전에 '생각'을 하고, 생각 토큰도 출력 한도에 들어간다.
+        # 기본값(동적)이면 느리고 답이 잘릴 수 있어 low로 줄인다. GEMINI_THINKING_LEVEL= (빈 값)이면 모델 기본값.
+        if self.thinking_level:
+            config["thinkingConfig"] = {"thinkingLevel": self.thinking_level}
+        body = {
+            "systemInstruction": {"parts": [{"text": self.system_prompt}]},
+            "contents": [{"role": "user", "parts": [
+                {"text": f"[참고 자료]\n{format_context(hits)}\n\n[질문]\n{question}"}]}],
+            "generationConfig": config,
+        }
+        try:
+            resp = self._client.post(GEMINI_URL.format(model=self.model), headers=self._headers, json=body)
+        except httpx.HTTPError as exc:
+            raise GenerationError(f"AI 서버 연결 실패: {type(exc).__name__}") from exc
+        if resp.status_code != 200:
+            raise GenerationError(f"AI 서버 오류: HTTP {resp.status_code}{_gemini_error_hint(resp)}")
+        try:
+            data = resp.json()
+        except ValueError as exc:
+            raise GenerationError("AI 응답을 해석할 수 없습니다.") from exc
+        candidates = data.get("candidates") or []
+        if not candidates:  # 안전 필터 등으로 답이 막힌 경우
+            reason = (data.get("promptFeedback") or {}).get("blockReason", "빈 응답")
+            raise GenerationError(f"AI가 답을 만들지 않았습니다: {reason}")
+        parts = (candidates[0].get("content") or {}).get("parts") or []
+        # thought=True 인 부분은 모델의 생각 요약이라 답변에서 뺀다.
+        text = "".join(p.get("text", "") for p in parts if not p.get("thought")).strip()
+        finish = candidates[0].get("finishReason", "")
+        if not text:
+            # 빈 답을 '찾지 못함'으로 숨기지 않고 오류로 남겨 원인을 알 수 있게 한다.
+            raise GenerationError(f"AI가 빈 답을 보냈습니다 (finishReason={finish or '없음'})")
+        usage = data.get("usageMetadata") or {}
+        log.info("Gemini 응답: finishReason=%s, 글자 수=%d, 생각 토큰=%s, 답변 토큰=%s, 시작=%r", finish, len(text),
+                 usage.get("thoughtsTokenCount", 0), usage.get("candidatesTokenCount", "?"), text[:12])
+        return parse_model_answer(text, len(hits))
+
+
+def _gemini_error_hint(resp: httpx.Response) -> str:
+    """오류 응답의 메시지 앞부분만 붙인다 (키·요청 본문은 남기지 않음)."""
+    try:
+        msg = (resp.json().get("error") or {}).get("message", "")
+    except ValueError:
+        return ""
+    return f" ({msg[:120]})" if msg else ""
+
+
 _CITE_RE = re.compile(r"\[(\d+)\]")
 
 
+def _plain_markdown(text: str) -> str:
+    """화면은 일반 글자로 보여 주므로 마크다운 기호를 정리한다. 굵게(**·__)는 벗기고, 목록 기호는 •로 바꾼다."""
+    text = re.sub(r"\*\*(.+?)\*\*|__(.+?)__", lambda m: m.group(1) or m.group(2), text)
+    text = re.sub(r"(?m)^[ \t]*[*\-+][ \t]+", "• ", text)
+    text = re.sub(r"(?m)^[ \t]*#{1,6}[ \t]+", "", text)
+    return re.sub(r"\n{3,}", "\n\n", text)
+
+
+def _strip_citations(text: str) -> str:
+    """근거 번호 [1]을 지운 자리에 남는 빈칸을 정리한다 ("충족합니다.  반면" → "충족합니다. 반면")."""
+    text = _plain_markdown(_CITE_RE.sub("", text))
+    text = re.sub(r"[ \t]+([.,!?])", r"\1", text)
+    text = re.sub(r"[ \t]{2,}", " ", text)
+    return re.sub(r"[ \t]+\n", "\n", text).strip()
+
+
+_LEADING_MARKUP = re.compile(r"^[\s*_`'\"“”‘’>#-]+")
+
+
 def parse_model_answer(text: str, n_hits: int) -> Generated:
+    text = (text or "").strip()
+    # 모델이 **[일반]** 처럼 꾸며서 보내도 알아보도록 앞쪽 마크다운 기호를 무시한다.
+    head = _LEADING_MARKUP.sub("", text)
+    if head.startswith(GENERAL_TAG):
+        text = head
+        text = re.sub(r"^\[일반\][*_`]*", GENERAL_TAG, text)
+        # 일반 대화 답변: 근거가 없으므로 인용 번호를 지우고 found=False로 둔다.
+        clean = _strip_citations(text[len(GENERAL_TAG):])
+        return Generated(clean, False, [], GENERAL) if clean else Generated("", False, [], NOT_FOUND)
     if not text or NOT_FOUND_TOKEN in text:
-        return Generated("", False, [])
+        return Generated("", False, [], NOT_FOUND)
     cited = sorted({int(m) for m in _CITE_RE.findall(text) if 1 <= int(m) <= n_hits})
-    clean = _CITE_RE.sub("", text).strip()
+    clean = _strip_citations(text)
     return Generated(clean, True, cited)
 
 
@@ -135,6 +238,10 @@ def build_generator(settings) -> Generator:  # settings: config.Settings
         prompt = load_prompt(settings.prompts_dir, settings.prompt_version)
         return AnthropicGenerator(settings.anthropic_api_key or "", settings.anthropic_model, prompt,
                                   settings.llm_timeout_s)
+    if settings.llm_provider == "gemini":
+        prompt = load_prompt(settings.prompts_dir, settings.prompt_version)
+        return GeminiGenerator(settings.gemini_api_key or "", settings.gemini_model, prompt, settings.llm_timeout_s,
+                               thinking_level=settings.gemini_thinking_level)
     if settings.llm_provider in {"none", "extractive"}:
         return ExtractiveGenerator()
     raise ValueError(f"지원하지 않는 LLM_PROVIDER: {settings.llm_provider}")

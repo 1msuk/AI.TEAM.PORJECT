@@ -13,7 +13,7 @@ AI 프로덕트 과정(2026.12.15 ~ 2027.1.6, 15일) 팀 프로젝트 저장소�
 | 현재 단계 | Day 2 (2026-12-16) |
 | 대상 학교 | 대구가톨릭대, 경북대, 영남대, 계명대, 대구대, 금오공대 (학교 자료 31종) |
 | 검증 상태 | 자동 테스트 37개 통과, 학교별 대표 질문 30개 모두 근거 답변, 6개 학교 공통 질문 56/60 |
-| AI 답변 | 코드 완성, API 키 등록 전 (키 없이는 근거 문장 인용 방식으로 동작) |
+| AI 답변 | Gemini(gemini-3.5-flash-lite) + 프롬프트 v2: 가상 자료 평가 근거 정확도 100%, 지어낸 답 0건, 평균 2.3초 (2026-12-16). 키가 없으면 근거 문장 인용 방식 |
 
 | 첫 화면 | 대구가톨릭대 답변 | 영남대 답변 |
 |---|---|---|
@@ -42,7 +42,7 @@ AI 프로덕트 과정(2026.12.15 ~ 2027.1.6, 15일) 팀 프로젝트 저장소�
 |---|---|
 | [장원석] | 팀장 · 기획 · 데이터 수집 |
 | [신재윤] | UI/UX (`frontend/index.html` 리디자인) |
-| [신정동] | AI 개발 (Supabase 저장소, Gemini 생성기, 프롬프트 v2 - `feat/supabase-gemini` 브랜치 진행 중) |
+| [신정동] | AI 개발 (Supabase 저장소, Gemini 생성기, 프롬프트 v2) |
 
 ## 지금까지 한 것
 
@@ -56,8 +56,9 @@ AI 프로덕트 과정(2026.12.15 ~ 2027.1.6, 15일) 팀 프로젝트 저장소�
 | 화면 (Streamlit) | 완료·배포 | 학교 선택, 학교별 자주 묻는 질문, 근거 카드, 피드백, 내 PDF 업로드, 대시보드 |
 | 화면 (HTML) | 완료 | `frontend/index.html` 리디자인 ver.2 (Streamlit 화면도 같은 톤으로 맞춤) |
 | AI 답변 (Claude) | 코드 완료 | `LLM_PROVIDER=anthropic` + 키 등록 시 동작. 실제 키로는 아직 미확인 |
-| AI 답변 (Gemini), Supabase | 진행 중 | `feat/supabase-gemini` 브랜치. main 병합 전 |
-| 평가 | 기준선 측정 | 가상 자료 평가 세트 근거 정확도 81%, 지어낸 답 0건 |
+| AI 답변 (Gemini) | 완료 | `LLM_PROVIDER=gemini`. 프롬프트 v2로 학교 질문은 자료 근거, 인사·소개·일반 질문은 일반 답변. 실제 키로 평가 완료 |
+| Supabase 저장소 | 코드 완료 | `DB_BACKEND=supabase`. 로컬 PostgreSQL 16에서 API 테스트 전체 통과, 실제 Supabase 연결은 미확인 |
+| 평가 | 측정 | 가상 자료 평가 세트: 근거 인용 방식 76% (13/17), Gemini + v2 100% (17/17), 지어낸 답 모두 0건 |
 | 성적표 대조 | 예정 | Day 11 이후 |
 
 ---
@@ -151,9 +152,9 @@ HWP를 HTML로 변환한 뒤 표의 행과 칸을 직접 읽어 내는 방식으
 
 ### 아직 끝나지 않은 것
 - 일부 공지는 **저해상도 캡처**로만 받아 판독 가능한 항목만 넣었습니다.
-- AI 답변은 **API 키 등록 전**이라 실제 호출 결과를 확인하지 못했습니다.
+- Gemini 답변은 가상 자료 평가 세트로만 확인했습니다. 실제 6개 대학 자료로는 아직 평가하지 않았습니다.
 - "4월 10일에 휴학하면 등록금은?"처럼 **날짜를 기준표에 대입해 계산하는 질문**은 지금 방식(문장 인용)으로는 답하지 못합니다.
-- 팀원의 Supabase·Gemini 작업이 **별도 브랜치**에 있어 병합이 남아 있습니다.
+- Supabase 저장소는 실제 Supabase 프로젝트에 연결해 확인하는 일이 남아 있습니다.
 
 ---
 
@@ -186,13 +187,42 @@ pytest                             # 자동 테스트
 python tools/evaluate.py --name baseline          # 평가 세트 채점
 ```
 
-### AI 답변 켜기 (Claude)
+### AI 답변 켜기 (Gemini, 기본 추천)
 `.env` 또는 Streamlit Cloud의 Secrets에 아래 값을 넣습니다. 키는 서버에서만 읽고 브라우저로 보내지 않습니다.
 ```toml
-LLM_PROVIDER = "anthropic"
-ANTHROPIC_API_KEY = "발급받은_키"
-VERIFY_ANSWERS = "true"
+LLM_PROVIDER = "gemini"
+GEMINI_API_KEY = "발급받은_키"
+GEMINI_MODEL = "gemini-3.5-flash-lite"
+PROMPT_VERSION = "v2"
 ```
+- 키는 Google AI Studio에서 발급합니다. 무료 등급은 보낸 내용이 Google 제품 개선에 쓰일 수 있으니 실제 성적표 같은 개인정보는 보내지 않습니다.
+- `GEMINI_THINKING_LEVEL`(기본 `low`): Gemini 3 계열은 답하기 전에 '생각'을 하며, 기본값이면 느리고 답이 비어 '찾지 못함'으로 보인 적이 있어 낮춰 둡니다.
+- 무료 등급은 요청 한도가 작아 평가(질문 24개)를 연달아 보내면 HTTP 429가 납니다. `python tools/evaluate.py --name 이름 --delay 5`처럼 간격을 둡니다. AI 호출 오류가 1건이라도 있으면 평가 결과 끝에 "이 결과는 무효입니다"가 나옵니다.
+
+Claude를 쓰려면 `LLM_PROVIDER = "anthropic"`, `ANTHROPIC_API_KEY`를 넣습니다.
+
+### 프롬프트 v2: 학교 질문과 일반 대화 구분
+`PROMPT_VERSION=v2`이면 AI가 질문을 두 종류로 나눠 답합니다. 근거 인용 방식(`LLM_PROVIDER=none`)에서는 예전과 같습니다.
+
+| 질문 종류 | 예시 | 답하는 방식 | 응답 `mode` |
+|---|---|---|---|
+| 학교 질문 | 휴학, 장학금, 졸업요건, 학사일정, 내가 올린 자료 | 자료 근거로만 답하고 근거 카드 표시. 없으면 "찾지 못했습니다" | `grounded` / `not_found` |
+| 일반 질문 | "너 누구야", "안녕", 공부 방법 | 일반 챗봇처럼 답하고 "일반 답변 · 학교 자료 근거 없음" 배지 표시 | `general` |
+
+- "내 평점이 4.3인데 받을 수 있어?"처럼 자기 숫자를 말하면 기준과 비교하고, 말하지 않은 조건(이수 학점, 신청 기간)은 확인이 필요하다고 알려 줍니다.
+- AI를 쓸 때는 점수로 자르지 않고 **상위 5개 후보(`TOP_K_LLM`)의 쪽 전체**를 넘깁니다 (근거 인용 방식은 기준 0.45, 상위 3개 조각). 오타·구어체·"자료↔서류" 같은 다른 표현에서 정답 쪽이 걸러지던 문제 때문입니다. 관련 없는 자료는 AI가 NOT_FOUND로 거릅니다.
+- 안전장치: 자료가 0개인데 근거 번호를 붙인 답, **자료와 질문 어디에도 없는 숫자**가 들어간 답은 서버가 버립니다. 끄려면 `GENERAL_CHAT=0`.
+
+### Supabase에 연결하기 (배포용)
+기본값은 `DB_BACKEND=sqlite`라서 키 없이 로컬에서 그대로 개발할 수 있습니다. 배포하거나 팀이 같은 데이터를 봐야 할 때만 바꿉니다.
+1. Supabase 대시보드 > **SQL Editor**에서 `database/supabase_schema.sql` 전체를 붙여 넣고 **Run**. Table Editor에 `documents`, `chunks`, `chat_logs`, `feedback` 네 표가 보이면 성공입니다.
+2. 상단 **Connect** > **Session pooler**의 연결 문자열을 복사하고 `[YOUR-PASSWORD]`를 DB 비밀번호로 바꿉니다. (Direct connection은 IPv6 전용이라 안 될 수 있습니다.)
+3. `.env`(또는 Secrets)에 `DB_BACKEND=supabase`, `DATABASE_URL=복사한_문자열`을 넣고 다시 실행합니다. FastAPI 서버와 Streamlit 화면 모두 이 설정을 따릅니다.
+4. 질문 후 Table Editor의 `chat_logs`에 행이 생기면 연결된 것입니다.
+
+- 서버가 DB에 직접 접속하므로 publishable·secret 키는 지금 서버에서 쓰지 않습니다. 표에는 RLS가 켜져 있고 정책이 없어 publishable 키로는 아무 행도 읽거나 쓸 수 없습니다.
+- 표가 없으면 서버가 "supabase_schema.sql을 먼저 실행하세요"라는 메시지를 내고 멈춥니다.
+- 테스트를 PostgreSQL로도 돌리려면 빈 테스트용 DB 주소를 넣습니다: `TEST_DATABASE_URL=postgresql://... pytest` (실제 Supabase 주소는 넣지 않습니다. 테스트가 표를 비웁니다.) CI는 PostgreSQL 컨테이너로 자동 실행합니다.
 
 ## 구조
 
@@ -236,7 +266,8 @@ VERIFY_ANSWERS = "true"
 | `retriever.py` | BM25 검색, 질문 핵심어 범위(coverage) |
 | `llm.py` | 답변 생성기(근거 인용, Claude), 제목·출처 줄 제외 |
 | `verifier.py` | 답변 검증 규칙 |
-| `store.py` | SQLite 저장소 (Supabase와 같은 테이블 이름) |
+| `store.py` | SQLite 저장소와 저장소 선택(`open_store`, `DB_BACKEND`) |
+| `pg_store.py` | PostgreSQL(Supabase) 저장소. `store.py`와 같은 메서드·같은 결과 |
 | `service.py` | 업로드·질문·피드백 흐름, 학교별 필터 |
 | `main.py` | API |
 
@@ -298,14 +329,18 @@ VERIFY_ANSWERS = "true"
 
 ## 평가
 
-### 가상 자료 평가 세트 (기준선)
-`data/eval/testset.csv`의 질문 20개 (자료에 없는 질문 4개 포함).
+### 가상 자료 평가 세트
+`data/eval/testset.csv`: 학사 질문 21개(자료에 없는 질문 4개 포함, q21은 2026-12-16 실제 실패 사례인 오타·개인 상황 질문)와 일반 대화 질문 3개(g01~g03). `expected_mode` 열은 기대하는 답변 종류입니다.
 
-| 지표 | 정의 | 목표 | 기준선 |
-|---|---|---|---|
-| 근거 정확도 | 답이 있는 질문 16개 중 첫 근거의 파일·쪽이 맞은 비율 | 80% 이상 | **81% (13/16)** |
-| 지어낸 답변 | 자료에 없는 질문 4개에 답을 만든 건수 | 0건 | **0건** |
-| 응답 시간 | 평균 | 5초 이내 | 1ms 미만 (근거 인용 방식) |
+| 지표 | 정의 | 목표 | 근거 인용 방식 | Gemini + 프롬프트 v2 (2026-12-16) |
+|---|---|---|---|---|
+| 근거 정확도 | 답이 있는 질문 17개 중 첫 근거의 파일·쪽이 맞은 비율 | 80% 이상 | 76% (13/17), q21 추가 전 81% (13/16) | **100% (17/17)** |
+| 지어낸 답변 | 자료에 없는 질문에 답을 만든 건수 | 0건 | 0건 | **0건** |
+| 일반 대화 | 일반 대화 질문 3개에 일반 답변 | 3/3 | 0/3 (지원 안 함) | **3/3** |
+| 학교 질문에 일반 답변 | 자료에 없는 학교 질문에 일반 답변을 한 건수 | 0건 | 0건 | **0건** |
+| 응답 시간 | 평균 | 5초 이내 | 1ms 미만 | **2.3초** |
+
+Gemini 조건: `gemini-3.5-flash-lite`, 생각 수준 low, 상위 5개 쪽 전달, `--delay 5`, AI 호출 오류 0건. 한 번 실행한 결과라 발표 전에 다시 확인합니다.
 
 ### 실제 6개 대학 자료 점검 (2026-12-16)
 | 점검 | 결과 |
@@ -397,7 +432,10 @@ MIN_COVERAGE=0.35 python tools/evaluate.py --name exp-04-coverage
 | 일부 자료가 검색 결과 문구·저해상도 캡처 | 세부 조건 누락 가능 | 원문 PDF·HWP로 교체 |
 | 익명 ID 기반 사용자 구분 | 인증이 아님 | Supabase 익명 로그인 + RLS |
 | 학사 기준은 학기마다 바뀜 | 자료가 오래되면 틀린 답 | 학기별 파일 이름 규칙, 출처 URL 정기 점검 자동화 |
-| Supabase·Gemini 작업이 별도 브랜치 | 기능이 main에 없음 | `feat/supabase-gemini` 병합 |
+| 실제 Supabase 연결 미확인 | 로컬 PostgreSQL로만 검증 | Supabase 프로젝트에 스키마 적용 후 `DB_BACKEND=supabase`로 확인 |
+| 업로드한 PDF 원본은 서버 디스크에 저장 | 배포 서버가 재시작되면 원본 열기가 안 될 수 있음 (DB의 조각·검색은 유지) | Supabase Storage로 옮기기 |
+| Gemini 무료 등급 한도·속도 | 429 오류, 응답 시간이 1~20초로 들쭉날쭉한 적 있음 | Flash-Lite 사용, 평가는 `--delay`, 시연 전 사용량 아끼기 |
+| Gemini 평가는 가상 자료 기준 | 실제 6개 대학 자료에서 점수가 다를 수 있음 | 실제 자료용 평가 세트로 다시 측정 |
 
 ## 보안 원칙
 - API 키, Supabase service_role 키, DB 비밀번호는 코드와 저장소에 넣지 않습니다. `.env`와 Streamlit Secrets에만 둡니다.

@@ -56,7 +56,10 @@ def _default_school_dir() -> str:
 class Settings:
     """서비스 전체 설정. 테스트에서는 필요한 값만 바꿔 새로 만든다."""
 
+    # 저장소: sqlite(로컬 파일, 키 불필요) 또는 supabase(=postgres, 배포용. DATABASE_URL 필요)
+    db_backend: str = field(default_factory=lambda: (os.getenv("DB_BACKEND") or "sqlite").strip().lower())
     db_path: Path = field(default_factory=lambda: _resolve(os.getenv("DB_PATH") or str(ROOT_DIR / "var" / "app.db")))
+    database_url: str | None = field(default_factory=lambda: os.getenv("DATABASE_URL") or None)
     upload_dir: Path = field(default_factory=lambda: _resolve(os.getenv("UPLOAD_DIR") or str(ROOT_DIR / "var" / "uploads")))
     # 비워 두면 실제 대학 자료(data/schools)를, 그 폴더가 없으면 가상 자료(data/sample_school)를 쓴다.
     # 상대 경로는 저장소 최상위 기준이다. 테스트와 평가는 가상 자료를 명시해서 쓴다.
@@ -68,6 +71,14 @@ class Settings:
     llm_provider: str = field(default_factory=lambda: (os.getenv("LLM_PROVIDER") or "none").lower())
     anthropic_api_key: str | None = field(default_factory=lambda: os.getenv("ANTHROPIC_API_KEY") or None)
     anthropic_model: str = field(default_factory=lambda: os.getenv("ANTHROPIC_MODEL") or "claude-sonnet-5-5")
+    gemini_api_key: str | None = field(default_factory=lambda: os.getenv("GEMINI_API_KEY") or None)
+    gemini_model: str = field(default_factory=lambda: os.getenv("GEMINI_MODEL") or "gemini-3.5-flash-lite")
+    # 생각 수준: low(기본, 빠름) / medium / high. 빈 값이면 모델 기본값(동적, 느릴 수 있음)
+    gemini_thinking_level: str | None = field(
+        default_factory=lambda: os.getenv("GEMINI_THINKING_LEVEL", "low").strip() or None)
+    # 프롬프트 v2의 일반 대화 허용. 켜 두면 관련 자료가 없어도 AI를 불러 인사·소개·일반 질문에 답하게 한다.
+    # 학교 사실은 여전히 자료 근거로만 답한다 (프롬프트 제약). 근거 인용 방식(none)에서는 효과 없음.
+    general_chat: bool = field(default_factory=lambda: _env_bool("GENERAL_CHAT", True))
     llm_timeout_s: float = field(default_factory=lambda: _env_float("LLM_TIMEOUT_S", 20.0))
 
     # 입력 제한 (교재 Day 3·7: 길이 제한은 화면과 서버 양쪽에서 확인)
@@ -80,6 +91,12 @@ class Settings:
     chunk_chars: int = field(default_factory=lambda: _env_int("CHUNK_CHARS", 400))
     top_k: int = field(default_factory=lambda: _env_int("TOP_K", 3))
     min_coverage: float = field(default_factory=lambda: _env_float("MIN_COVERAGE", 0.45))
+    # AI 생성기(gemini, anthropic)용 기준. AI는 자료를 읽고 관련 없으면 스스로 NOT_FOUND라고 하므로
+    # 후보를 넉넉히 넘긴다. 오타·개인 상황("내 성적이 4.3인데")이 섞인 질문도 자료를 받을 수 있게 한다.
+    # 0이면 점수로 자르지 않고 상위 TOP_K_LLM개를 모두 넘긴다 (2026-12-16: 구어체·동의어 질문에서
+    # 정답 쪽이 0.05점으로 걸러진 사례). 관련 여부는 AI가 판단하고, 근거 없는 숫자는 서버가 막는다.
+    min_coverage_llm: float = field(default_factory=lambda: _env_float("MIN_COVERAGE_LLM", 0.0))
+    top_k_llm: int = field(default_factory=lambda: _env_int("TOP_K_LLM", 5))
 
     # Day 10 실험: 답변 검증 단계 켜기
     verify_answers: bool = field(default_factory=lambda: _env_bool("VERIFY_ANSWERS", False))

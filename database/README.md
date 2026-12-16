@@ -7,7 +7,7 @@
 | 단계 | 쓰는 데이터베이스 | 위치 |
 |---|---|---|
 | 지금 (로컬 개발) | SQLite. 설치가 필요 없는 파일 하나짜리 데이터베이스 | 서버를 켜면 `var/app.db` 파일이 자동으로 생김 (저장소에는 안 올라감) |
-| 배포 단계 (Day 4 이후) | Supabase (PostgreSQL) | 이 폴더의 `supabase_schema.sql`을 Supabase SQL Editor에 붙여 넣어 실행 |
+| 배포 단계 (Day 4 이후) | Supabase (PostgreSQL) | 이 폴더의 `supabase_schema.sql`을 Supabase SQL Editor에 붙여 넣어 실행한 뒤 `.env`에 `DB_BACKEND=supabase`, `DATABASE_URL` 설정 (자세한 순서는 최상위 README의 "Supabase에 연결하기") |
 
 두 곳 모두 표 이름과 칸 이름을 똑같이 맞춰 두었습니다. 그래서 옮길 때 코드 수정이 적습니다.
 
@@ -29,11 +29,14 @@ chat_logs ──1:N──▶ feedback        (답변 하나에 평가 기록)
 
 | 파일 | 내용 |
 |---|---|
-| `supabase_schema.sql` | Supabase용 표 만들기 명령, 검색 속도를 위한 색인, 보안 규칙(RLS) |
+| `supabase_schema.sql` | Supabase용 표 만들기 명령, 검색 속도를 위한 색인, 보안 규칙(RLS). 여러 번 실행해도 안전 |
 
-로컬 SQLite 표 정의는 `backend/app/store.py` 맨 위 `SCHEMA` 부분에 있습니다.
+로컬 SQLite 표 정의는 `backend/app/store.py` 맨 위 `SCHEMA` 부분에 있습니다. 같은 일을 PostgreSQL로 하는 코드는 `backend/app/pg_store.py`입니다.
 
 ## 주의
 
-- `supabase_schema.sql`의 아래쪽(문서 질의응답 확장 부분)은 아직 실제 Supabase에서 실행해 보지 않은 초안입니다. 적용 후 Table Editor로 확인하세요.
-- Supabase의 `service_role` 키와 DB 비밀번호는 화면 공유나 저장소에 절대 노출하지 않습니다.
+- `supabase_schema.sql`은 로컬 PostgreSQL 16에서 실행·테스트했습니다. 실제 Supabase에서는 처음 적용한 뒤 Table Editor로 네 표가 생겼는지 확인하세요.
+- 모든 표에 RLS를 켜고 정책을 두지 않았습니다. 서버만 DB 비밀번호로 접속해 읽고 쓰고, publishable 키로는 접근할 수 없습니다.
+- 사용자 ID(`owner_id`)는 지금 브라우저가 만든 익명 UUID를 글자로 저장합니다. 학교 자료는 `school`입니다.
+- 임베딩 검색(pgvector)은 아직 넣지 않았습니다. Day 7~8 실험에서 모델을 정한 뒤 `embedding` 열을 추가합니다.
+- Supabase의 secret 키, DB 비밀번호, `DATABASE_URL`은 화면 공유나 저장소에 절대 노출하지 않습니다.

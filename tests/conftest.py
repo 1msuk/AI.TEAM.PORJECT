@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import sys
 from dataclasses import replace
 from pathlib import Path
@@ -16,10 +17,30 @@ USER_A = "11111111-1111-4111-8111-111111111111"
 USER_B = "22222222-2222-4222-8222-222222222222"
 
 
-@pytest.fixture
-def settings(tmp_path: Path) -> Settings:
+SCHEMA_SQL = ROOT / "database" / "supabase_schema.sql"
+# PostgreSQL로도 같은 테스트를 돌리려면 빈 테스트용 DB 주소를 넣는다 (CI는 자동 설정).
+# 예) TEST_DATABASE_URL=postgresql://postgres@localhost:5432/test pytest
+TEST_DATABASE_URL = os.getenv("TEST_DATABASE_URL")
+BACKENDS = ["sqlite", "supabase"] if TEST_DATABASE_URL else ["sqlite"]
+
+
+def reset_postgres(url: str) -> None:
+    """테스트마다 스키마 파일을 다시 적용하고 데이터를 비운다."""
+    import psycopg
+
+    with psycopg.connect(url, autocommit=True) as conn:
+        conn.execute(SCHEMA_SQL.read_text(encoding="utf-8"))
+        conn.execute("TRUNCATE documents, chunks, chat_logs, feedback RESTART IDENTITY CASCADE")
+
+
+@pytest.fixture(params=BACKENDS)
+def settings(request, tmp_path: Path) -> Settings:
+    if request.param != "sqlite":
+        reset_postgres(TEST_DATABASE_URL)
     return replace(
         Settings(),
+        db_backend=request.param,
+        database_url=TEST_DATABASE_URL,
         db_path=tmp_path / "test.db",
         upload_dir=tmp_path / "uploads",
         school_data_dir=SAMPLE_DIR,

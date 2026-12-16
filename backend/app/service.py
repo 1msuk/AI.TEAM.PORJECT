@@ -5,15 +5,16 @@ from __future__ import annotations
 import hashlib
 import logging
 import time
+from decimal import Decimal, InvalidOperation
 from dataclasses import dataclass
 from pathlib import Path
 
 from .config import Settings
-from .llm import GenerationError, Generator
+from .llm import GENERAL, GROUNDED, NOT_FOUND, GenerationError, Generator
 from .pdf_loader import PdfError, chunk_pages, extract_pages
-from .retriever import BM25Index, SearchHit
+from .retriever import BM25Index, IndexedChunk, SearchHit
 from .store import SCHOOL_OWNER, DocumentRow, Store
-from .text import split_sentences, tokenize
+from .text import numbers_in, split_sentences, tokenize
 from .verifier import verify
 
 log = logging.getLogger("app.service")
@@ -127,27 +128,49 @@ class QAService:
         started = time.perf_counter()
         error: str | None = None
         verified: bool | None = None
-        answer, found, sources = "", False, []
+        answer, found, sources, mode = "", False, [], NOT_FOUND
 
-        hits = self.index.search(question, self._allowed_documents(owner_id, scope, school), self.settings.top_k)
-        relevant = [h for h in hits if h.coverage >= self.settings.min_coverage]
-        if relevant:
+        # 근거 인용 방식은 판단 능력이 없어 엄격한 기준, AI 생성기는 후보를 넉넉히 넘기고 판단을 맡긴다.
+        is_llm = self.generator.name != "extractive"
+        top_k = self.settings.top_k_llm if is_llm else self.settings.top_k
+        threshold = self.settings.min_coverage_llm if is_llm else self.settings.min_coverage
+        hits = self.index.search(question, self._allowed_documents(owner_id, scope, school), top_k)
+        relevant = [h for h in hits if h.coverage >= threshold]
+        if is_llm:
+            relevant = self._expand_to_pages(relevant)
+        # 관련 자료가 없어도 AI 생성기라면 부른다: 인사·소개·일반 질문은 프롬프트가 [일반]으로 답하고,
+        # 학교 질문이면 NOT_FOUND를 돌려준다. 근거 인용 방식은 자료 없이 답할 수 없으므로 부르지 않는다.
+        call_without_hits = self.settings.general_chat and is_llm
+        if relevant or call_without_hits:
             try:
                 generated = self.generator.generate(question, relevant)
-                found = generated.found
+                # 자료가 하나도 없는데 근거형 답을 냈다면 지어낸 것이므로 버린다.
+                found = generated.found and bool(relevant)
+                if generated.mode == GENERAL:
+                    answer, mode = generated.text, GENERAL
                 if found:
                     used = [relevant[i - 1] for i in generated.cited] or relevant[:1]
                     answer = generated.text
-                    if self.settings.verify_answers:
+                    # AI 답변 안전장치: 자료와 질문 어디에도 없는 숫자(학점, 날짜, 금액)가 있으면 지어낸 것으로 본다.
+                    # 기준을 느슨하게 해 관련 낮은 자료가 넘어갈 때 "졸업 130학점 [1]" 같은 답을 막는다.
+                    if is_llm:
+                        invented = unsupported_numbers(answer, [h.chunk.text for h in relevant], question)
+                        if invented:
+                            log.warning("근거에 없는 숫자가 있어 답변을 버림: %s", sorted(invented))
+                            found = False
+                    if found and self.settings.verify_answers:
                         verified = verify(answer, [h.chunk.text for h in used]).passed
                         found = verified
                     if found:
+                        mode = GROUNDED
                         sources = [self._source(h, answer) for h in used]
             except GenerationError as exc:
                 error = str(exc)
                 log.warning("답변 생성 실패: %s", exc)
 
-        if not found:
+        if error:
+            mode = "error"
+        if not found and mode != GENERAL:
             answer = (
                 "답변을 만드는 중 문제가 생겼습니다. 잠시 후 다시 시도해 주세요."
                 if error
@@ -159,16 +182,34 @@ class QAService:
         log_id = self.store.add_log(
             owner_id=owner_id, scope=scope, user_input=question, ai_output=answer, found=found,
             sources=sources, latency_ms=latency_ms, prompt_version=self.settings.prompt_version,
-            generator=self.generator.name, verified=verified, error=error,
+            generator=self.generator.name, verified=verified, error=error, answer_mode=mode,
         )
         return {
             "answer": answer,
             "sources": sources,
             "found": found,
+            "mode": mode,  # grounded(자료 근거) / general(일반 대화, 근거 없음) / not_found / error
             "log_id": log_id,
             "latency_ms": latency_ms,
             "prompt_version": self.settings.prompt_version,
         }
+
+    def _expand_to_pages(self, hits: list[SearchHit]) -> list[SearchHit]:
+        """조각 대신 그 조각이 있는 쪽 전체를 넘긴다. 같은 쪽은 한 번만, 검색 순위는 유지한다.
+
+        표나 목록이 조각 경계에서 잘려 답의 일부만 전달되는 문제를 막고, 근거 표시(파일·쪽)와 단위를 맞춘다.
+        """
+        seen: set[tuple[str, int]] = set()
+        pages: list[SearchHit] = []
+        for h in hits:
+            key = (h.chunk.document_id, h.chunk.page)
+            if key in seen:
+                continue
+            seen.add(key)
+            text = self.index.page_text(*key) or h.chunk.text
+            pages.append(SearchHit(IndexedChunk(h.chunk.chunk_id, h.chunk.document_id, h.chunk.filename,
+                                                h.chunk.page, text), h.score, h.coverage))
+        return pages
 
     @staticmethod
     def _source(hit: SearchHit, answer: str) -> dict:
@@ -190,6 +231,20 @@ def school_of(filename: str) -> str:
     """'대구가톨릭대_휴학복학_안내.pdf' -> '대구가톨릭대'. 구분자가 없으면 빈 문자열."""
     head, sep, _rest = filename.partition("_")
     return head if sep else ""
+
+
+def _norm_number(n: str) -> str:
+    """3.0과 3, 03과 3을 같은 숫자로 본다."""
+    try:
+        d = Decimal(n).normalize()
+    except InvalidOperation:
+        return n
+    return format(d, "f")
+
+
+def unsupported_numbers(answer: str, source_texts: list[str], question: str) -> set[str]:
+    allowed = {_norm_number(n) for n in numbers_in(" ".join(source_texts) + " " + question)}
+    return {n for n in numbers_in(answer) if _norm_number(n) not in allowed}
 
 
 def best_excerpt(chunk_text: str, answer: str, limit: int = EXCERPT_CHARS) -> str:

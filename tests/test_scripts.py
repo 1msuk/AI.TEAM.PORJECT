@@ -51,6 +51,24 @@ def test_collect_saves_pdfs_and_manifest(tmp_path: Path):
 def test_evaluate_baseline_has_no_hallucination():
     evaluate = _load("evaluate")
     summary = evaluate.run(ROOT / "data" / "eval" / "testset.csv", SAMPLE_DIR, "pytest")
-    assert summary["cases"] == 20
+    assert summary["cases"] == 24  # 학사 질문 21개 + 일반 대화 3개 (g01~g03)
+    assert summary["school_as_general"] == 0
     assert summary["hallucinated"] == 0
-    assert summary["source_accuracy"] >= 0.75  # 기준선 81% (2026-12-15). 내려가면 회귀로 본다
+    assert summary["source_accuracy"] >= 0.75  # 기준선 76% (13/17, 2026-12-16 q21 추가). 내려가면 회귀로 본다
+
+
+def test_evaluate_marks_ai_errors_as_invalid(monkeypatch):
+    """AI가 429 등으로 실패하면 '찾지 못함'이 통과(OK)처럼 보이지 않고 오류로 집계된다."""
+    evaluate = _load("evaluate")
+    from app.llm import GenerationError
+
+    class Broken:
+        name = "broken"
+
+        def generate(self, question, hits):
+            raise GenerationError("AI 서버 오류: HTTP 429")
+
+    monkeypatch.setattr(evaluate, "build_generator", lambda settings: Broken())
+    summary = evaluate.run(ROOT / "data" / "eval" / "testset.csv", SAMPLE_DIR, "pytest-error")
+    assert summary["errors"] == summary["cases"]
+    assert all(r["error"] for r in summary["rows"])

@@ -30,7 +30,7 @@ from app.config import load_settings  # noqa: E402
 from app.llm import build_generator  # noqa: E402
 from app.retriever import BM25Index  # noqa: E402
 from app.service import NotFoundError, QAService, UserInputError  # noqa: E402
-from app.store import Store  # noqa: E402
+from app.store import open_store  # noqa: E402
 
 log = logging.getLogger("app.streamlit")
 
@@ -169,6 +169,7 @@ html, body, .stApp, .stMarkdown, button, input, textarea, [class*="st-"] { font-
 .answer-card { background: var(--card); border:1px solid var(--line); border-radius: var(--radius); padding: 18px; box-shadow: var(--shadow); }
 .answer { line-height: 1.75; font-size: 15px; white-space: pre-wrap; }
 .answer.miss { color: var(--warn); background: var(--accent-weak); border-radius: 10px; padding: 10px 12px; }
+.general-badge { display:inline-block; font-size:11px; font-weight:600; color:#64748b; background:#f1f5f9; border:1px solid var(--line); border-radius:999px; padding:2px 9px; margin-bottom:8px; }
 .source { border:1px solid var(--line); border-left: 3px solid var(--primary); background:#fafbff; border-radius: 10px; padding: 10px 12px; margin-top: 10px; font-size: 13px; }
 .source b { display:block; margin-bottom: 3px; color: var(--primary); }
 .source small { color: var(--muted); line-height: 1.5; }
@@ -209,7 +210,8 @@ def esc(text: object) -> str:
 def get_service() -> QAService:
     """서버 전체에서 한 번만 만든다. Streamlit은 클릭마다 파일을 다시 실행하기 때문이다."""
     settings = load_settings()
-    service = QAService(settings, Store(settings.db_path), BM25Index(), build_generator(settings))
+    # DB_BACKEND=supabase 이면 Supabase(PostgreSQL), 기본은 로컬 SQLite
+    service = QAService(settings, open_store(settings), BM25Index(), build_generator(settings))
     if settings.school_data_dir and settings.school_data_dir.is_dir():
         service.ingest_school_dir(settings.school_data_dir)
     else:
@@ -361,14 +363,18 @@ def render_ask(service: QAService, user: str) -> None:
 
 def render_result(service: QAService, user: str, result: dict) -> None:
     asked = st.session_state.get("asked", "")
-    css_class = "answer" if result["found"] else "answer miss"
+    # mode: grounded(자료 근거) / general(일반 대화, 프롬프트 v2) / not_found / error
+    general = result.get("mode") == "general"
+    css_class = "answer" if result["found"] or general else "answer miss"
+    badge = ('<span class="general-badge" title="학교 학사 자료를 찾아서 한 답변이 아닙니다.">'
+             '💬 일반 답변 · 학교 자료 근거 없음</span>') if general else ""
     sources = "".join(
         f'<div class="source"><b>{esc(s["file"])} · {esc(s["page"])}쪽</b><small>{esc(s["excerpt"])}</small></div>'
         for s in result["sources"]
     )
     st.markdown(
         f'<div class="msg-q"><span>{esc(asked)}</span></div>'
-        f'<div class="answer-card"><div class="{css_class}">{esc(result["answer"])}</div>{sources}'
+        f'<div class="answer-card">{badge}<div class="{css_class}">{esc(result["answer"])}</div>{sources}'
         f'<div class="meta">{result["latency_ms"] / 1000:.2f}초 · 프롬프트 {esc(result["prompt_version"])}'
         f' · 기록 #{result["log_id"]}</div></div>',
         unsafe_allow_html=True,
