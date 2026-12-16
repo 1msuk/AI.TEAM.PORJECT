@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import time
+from decimal import Decimal, InvalidOperation
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -13,7 +14,7 @@ from .llm import GENERAL, GROUNDED, NOT_FOUND, GenerationError, Generator
 from .pdf_loader import PdfError, chunk_pages, extract_pages
 from .retriever import BM25Index, SearchHit
 from .store import SCHOOL_OWNER, DocumentRow, Store
-from .text import split_sentences, tokenize
+from .text import numbers_in, split_sentences, tokenize
 from .verifier import verify
 
 log = logging.getLogger("app.service")
@@ -122,10 +123,13 @@ class QAService:
         answer, found, sources, mode = "", False, [], NOT_FOUND
 
         hits = self.index.search(question, self._allowed_documents(owner_id, scope), self.settings.top_k)
-        relevant = [h for h in hits if h.coverage >= self.settings.min_coverage]
+        # 근거 인용 방식은 판단 능력이 없어 엄격한 기준, AI 생성기는 느슨한 기준을 쓴다.
+        is_llm = self.generator.name != "extractive"
+        threshold = self.settings.min_coverage_llm if is_llm else self.settings.min_coverage
+        relevant = [h for h in hits if h.coverage >= threshold]
         # 관련 자료가 없어도 AI 생성기라면 부른다: 인사·소개·일반 질문은 프롬프트가 [일반]으로 답하고,
         # 학교 질문이면 NOT_FOUND를 돌려준다. 근거 인용 방식은 자료 없이 답할 수 없으므로 부르지 않는다.
-        call_without_hits = self.settings.general_chat and self.generator.name != "extractive"
+        call_without_hits = self.settings.general_chat and is_llm
         if relevant or call_without_hits:
             try:
                 generated = self.generator.generate(question, relevant)
@@ -136,7 +140,14 @@ class QAService:
                 if found:
                     used = [relevant[i - 1] for i in generated.cited] or relevant[:1]
                     answer = generated.text
-                    if self.settings.verify_answers:
+                    # AI 답변 안전장치: 자료와 질문 어디에도 없는 숫자(학점, 날짜, 금액)가 있으면 지어낸 것으로 본다.
+                    # 기준을 느슨하게 해 관련 낮은 자료가 넘어갈 때 "졸업 130학점 [1]" 같은 답을 막는다.
+                    if is_llm:
+                        invented = unsupported_numbers(answer, [h.chunk.text for h in relevant], question)
+                        if invented:
+                            log.warning("근거에 없는 숫자가 있어 답변을 버림: %s", sorted(invented))
+                            found = False
+                    if found and self.settings.verify_answers:
                         verified = verify(answer, [h.chunk.text for h in used]).passed
                         found = verified
                     if found:
@@ -186,6 +197,20 @@ class QAService:
         if self.store.log_owner(log_id) != owner_id:
             raise NotFoundError("답변 기록을 찾을 수 없습니다.")
         self.store.upsert_feedback(log_id, owner_id, rating, (comment or "").strip() or None)
+
+
+def _norm_number(n: str) -> str:
+    """3.0과 3, 03과 3을 같은 숫자로 본다."""
+    try:
+        d = Decimal(n).normalize()
+    except InvalidOperation:
+        return n
+    return format(d, "f")
+
+
+def unsupported_numbers(answer: str, source_texts: list[str], question: str) -> set[str]:
+    allowed = {_norm_number(n) for n in numbers_in(" ".join(source_texts) + " " + question)}
+    return {n for n in numbers_in(answer) if _norm_number(n) not in allowed}
 
 
 def best_excerpt(chunk_text: str, answer: str, limit: int = EXCERPT_CHARS) -> str:

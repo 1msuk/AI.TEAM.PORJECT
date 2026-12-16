@@ -170,7 +170,9 @@ class GeminiGenerator:
         if not text:
             # 빈 답을 '찾지 못함'으로 숨기지 않고 오류로 남겨 원인을 알 수 있게 한다.
             raise GenerationError(f"AI가 빈 답을 보냈습니다 (finishReason={finish or '없음'})")
-        log.info("Gemini 응답: finishReason=%s, 글자 수=%d, 시작=%r", finish, len(text), text[:12])
+        usage = data.get("usageMetadata") or {}
+        log.info("Gemini 응답: finishReason=%s, 글자 수=%d, 생각 토큰=%s, 답변 토큰=%s, 시작=%r", finish, len(text),
+                 usage.get("thoughtsTokenCount", 0), usage.get("candidatesTokenCount", "?"), text[:12])
         return parse_model_answer(text, len(hits))
 
 

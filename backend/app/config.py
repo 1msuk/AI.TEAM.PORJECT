@@ -87,6 +87,9 @@ class Settings:
     chunk_chars: int = field(default_factory=lambda: _env_int("CHUNK_CHARS", 400))
     top_k: int = field(default_factory=lambda: _env_int("TOP_K", 3))
     min_coverage: float = field(default_factory=lambda: _env_float("MIN_COVERAGE", 0.45))
+    # AI 생성기(gemini, anthropic)용 기준. AI는 자료를 읽고 관련 없으면 스스로 NOT_FOUND라고 하므로
+    # 후보를 넉넉히 넘긴다. 오타·개인 상황("내 성적이 4.3인데")이 섞인 질문도 자료를 받을 수 있게 한다.
+    min_coverage_llm: float = field(default_factory=lambda: _env_float("MIN_COVERAGE_LLM", 0.15))
 
     # Day 10 실험: 답변 검증 단계 켜기
     verify_answers: bool = field(default_factory=lambda: _env_bool("VERIFY_ANSWERS", False))

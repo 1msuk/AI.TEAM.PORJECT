@@ -51,7 +51,7 @@ def test_collect_saves_pdfs_and_manifest(tmp_path: Path):
 def test_evaluate_baseline_has_no_hallucination():
     evaluate = _load("evaluate")
     summary = evaluate.run(ROOT / "data" / "eval" / "testset.csv", SAMPLE_DIR, "pytest")
-    assert summary["cases"] == 23  # 학사 질문 20개 + 일반 대화 3개 (g01~g03)
+    assert summary["cases"] == 24  # 학사 질문 21개 + 일반 대화 3개 (g01~g03)
     assert summary["school_as_general"] == 0
     assert summary["hallucinated"] == 0
-    assert summary["source_accuracy"] >= 0.75  # 기준선 81% (2026-12-15). 내려가면 회귀로 본다
+    assert summary["source_accuracy"] >= 0.75  # 기준선 76% (13/17, 2026-12-16 q21 추가). 내려가면 회귀로 본다

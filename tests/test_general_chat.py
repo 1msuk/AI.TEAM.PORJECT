@@ -66,9 +66,29 @@ def test_school_question_without_material_still_not_found(settings):
 
 def test_grounded_answer_without_any_material_is_discarded(settings):
     """자료가 0개인데 [1]을 붙인 답은 지어낸 것이므로 보여 주지 않는다."""
-    svc = _service(settings, FakeLLM("졸업 학점은 130학점입니다. [1]"))
+    llm = FakeLLM("기숙사 통금은 23시입니다. [1]")
+    svc = _service(settings, llm)
+    res = svc.ask(USER_A, "기숙사 통금 알려줘")
+    assert llm.calls == [0]  # 정말로 자료가 0개인 경우
+    assert res["mode"] == "not_found" and res["found"] is False and "23" not in res["answer"]
+
+
+def test_invented_numbers_are_rejected_even_with_material(settings):
+    """'학점'이 맞아 관련 낮은 자료가 넘어가도, 자료에 없는 숫자로 답하면 버린다."""
+    llm = FakeLLM("졸업 학점은 130학점입니다. [1]")
+    svc = _service(settings, llm)
     res = svc.ask(USER_A, "졸업하려면 몇 학점 들어야 해?")
-    assert res["mode"] == "not_found" and res["found"] is False and "130" not in res["answer"]
+    assert llm.calls and llm.calls[0] >= 1  # 자료는 넘어갔다
+    assert res["mode"] == "not_found" and "130" not in res["answer"]
+
+
+def test_numbers_from_question_and_reformatted_numbers_are_allowed():
+    from app.service import unsupported_numbers
+
+    src = ["성적우수장학금은 직전 학기 평점평균 3.0 이상이고 15학점 이상. 신청 2027. 2. 1.(월)부터 2027. 2. 10.(수)까지"]
+    ok = "평점 4.3은 3 이상이라 충족합니다. 15학점 이수와 2027년 2월 1일~2월 10일 신청을 확인하세요."
+    assert unsupported_numbers(ok, src, "내 성적이 4.3인데 받을 수 있어?") == set()
+    assert unsupported_numbers("130학점이 필요합니다.", src, "졸업 학점?") == {"130"}
 
 
 def test_grounded_answer_keeps_sources(settings):
@@ -106,3 +126,18 @@ def test_old_sqlite_db_gets_new_column(tmp_path):
                   answer_mode="general")
     assert store.stats()["general_rate"] == 1.0
     store.close()
+
+
+def test_llm_gets_candidates_even_with_typos(settings):
+    """오타·개인 상황이 섞여 핵심어 점수가 낮아도 AI 생성기에는 자료 후보를 넘긴다 (2026-12-16 실제 실패 사례)."""
+    llm = FakeLLM("평점 기준은 충족하지만 15학점 이수 여부는 확인이 필요합니다. [1]")
+    svc = _service(settings, llm)
+    res = svc.ask(USER_A, "내 성적이 4.3인데 성적 우수 장학금 받으룻있나?")
+    assert llm.calls and llm.calls[0] >= 1
+    assert res["mode"] == "grounded" and res["sources"][0]["file"] == "교내장학금_안내.pdf"
+
+
+def test_extractive_keeps_strict_threshold(client):
+    res = client.post("/api/ask", json={"question": "내 성적이 4.3인데 성적 우수 장학금 받으룻있나?"},
+                      headers={"X-User-Id": USER_A}).json()
+    assert res["mode"] == "not_found"  # 판단 능력 없는 기본 모드는 엉뚱한 문장을 인용하지 않도록 그대로 엄격
