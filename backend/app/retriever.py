@@ -52,6 +52,12 @@ class BM25Index:
         with self._lock:
             self._chunks, self._tfs, self._df, self._avg_len = chunks, tfs, df, avg
 
+    def page_text(self, document_id: str, page: int) -> str:
+        """한 쪽에 속한 조각들을 원래 순서대로 이어 붙인 글 (AI에게 쪽 전체를 넘길 때 쓴다)."""
+        with self._lock:
+            parts = [c.text for c in self._chunks if c.document_id == document_id and c.page == page]
+        return "\n".join(parts)
+
     def __len__(self) -> int:
         return len(self._chunks)
 

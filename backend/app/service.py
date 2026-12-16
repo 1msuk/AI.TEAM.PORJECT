@@ -12,7 +12,7 @@ from pathlib import Path
 from .config import Settings
 from .llm import GENERAL, GROUNDED, NOT_FOUND, GenerationError, Generator
 from .pdf_loader import PdfError, chunk_pages, extract_pages
-from .retriever import BM25Index, SearchHit
+from .retriever import BM25Index, IndexedChunk, SearchHit
 from .store import SCHOOL_OWNER, DocumentRow, Store
 from .text import numbers_in, split_sentences, tokenize
 from .verifier import verify
@@ -122,11 +122,14 @@ class QAService:
         verified: bool | None = None
         answer, found, sources, mode = "", False, [], NOT_FOUND
 
-        hits = self.index.search(question, self._allowed_documents(owner_id, scope), self.settings.top_k)
-        # 근거 인용 방식은 판단 능력이 없어 엄격한 기준, AI 생성기는 느슨한 기준을 쓴다.
+        # 근거 인용 방식은 판단 능력이 없어 엄격한 기준, AI 생성기는 후보를 넉넉히 넘기고 판단을 맡긴다.
         is_llm = self.generator.name != "extractive"
+        top_k = self.settings.top_k_llm if is_llm else self.settings.top_k
         threshold = self.settings.min_coverage_llm if is_llm else self.settings.min_coverage
+        hits = self.index.search(question, self._allowed_documents(owner_id, scope), top_k)
         relevant = [h for h in hits if h.coverage >= threshold]
+        if is_llm:
+            relevant = self._expand_to_pages(relevant)
         # 관련 자료가 없어도 AI 생성기라면 부른다: 인사·소개·일반 질문은 프롬프트가 [일반]으로 답하고,
         # 학교 질문이면 NOT_FOUND를 돌려준다. 근거 인용 방식은 자료 없이 답할 수 없으므로 부르지 않는다.
         call_without_hits = self.settings.general_chat and is_llm
@@ -182,6 +185,23 @@ class QAService:
             "latency_ms": latency_ms,
             "prompt_version": self.settings.prompt_version,
         }
+
+    def _expand_to_pages(self, hits: list[SearchHit]) -> list[SearchHit]:
+        """조각 대신 그 조각이 있는 쪽 전체를 넘긴다. 같은 쪽은 한 번만, 검색 순위는 유지한다.
+
+        표나 목록이 조각 경계에서 잘려 답의 일부만 전달되는 문제를 막고, 근거 표시(파일·쪽)와 단위를 맞춘다.
+        """
+        seen: set[tuple[str, int]] = set()
+        pages: list[SearchHit] = []
+        for h in hits:
+            key = (h.chunk.document_id, h.chunk.page)
+            if key in seen:
+                continue
+            seen.add(key)
+            text = self.index.page_text(*key) or h.chunk.text
+            pages.append(SearchHit(IndexedChunk(h.chunk.chunk_id, h.chunk.document_id, h.chunk.filename,
+                                                h.chunk.page, text), h.score, h.coverage))
+        return pages
 
     @staticmethod
     def _source(hit: SearchHit, answer: str) -> dict:

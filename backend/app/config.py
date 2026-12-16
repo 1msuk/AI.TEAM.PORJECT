@@ -89,7 +89,10 @@ class Settings:
     min_coverage: float = field(default_factory=lambda: _env_float("MIN_COVERAGE", 0.45))
     # AI 생성기(gemini, anthropic)용 기준. AI는 자료를 읽고 관련 없으면 스스로 NOT_FOUND라고 하므로
     # 후보를 넉넉히 넘긴다. 오타·개인 상황("내 성적이 4.3인데")이 섞인 질문도 자료를 받을 수 있게 한다.
-    min_coverage_llm: float = field(default_factory=lambda: _env_float("MIN_COVERAGE_LLM", 0.15))
+    # 0이면 점수로 자르지 않고 상위 TOP_K_LLM개를 모두 넘긴다 (2026-12-16: 구어체·동의어 질문에서
+    # 정답 쪽이 0.05점으로 걸러진 사례). 관련 여부는 AI가 판단하고, 근거 없는 숫자는 서버가 막는다.
+    min_coverage_llm: float = field(default_factory=lambda: _env_float("MIN_COVERAGE_LLM", 0.0))
+    top_k_llm: int = field(default_factory=lambda: _env_int("TOP_K_LLM", 5))
 
     # Day 10 실험: 답변 검증 단계 켜기
     verify_answers: bool = field(default_factory=lambda: _env_bool("VERIFY_ANSWERS", False))

@@ -141,3 +141,29 @@ def test_extractive_keeps_strict_threshold(client):
     res = client.post("/api/ask", json={"question": "내 성적이 4.3인데 성적 우수 장학금 받으룻있나?"},
                       headers={"X-User-Id": USER_A}).json()
     assert res["mode"] == "not_found"  # 판단 능력 없는 기본 모드는 엉뚱한 문장을 인용하지 않도록 그대로 엄격
+
+
+def test_llm_gets_whole_page_of_uploaded_pdf(settings):
+    """구어체·동의어 질문(자료↔서류)에서도 정답 쪽 전체가 AI에게 간다 (2026-12-16 업로드 PDF 실패 사례)."""
+    from app.pdf_loader import Chunk
+
+    llm = FakeLLM("NOT_FOUND")
+    seen = {}
+
+    def generate(question, hits):
+        seen["pages"] = [(h.chunk.filename, h.chunk.page, h.chunk.text) for h in hits]
+        return parse_model_answer("제대 복학은 병적증명서를 첨부합니다. [1]", len(hits))
+
+    llm.generate = generate
+    svc = _service(settings, llm)
+    # 한 쪽이 두 조각으로 나뉜 업로드 자료: 서류 표가 조각 경계에서 잘린 상황
+    svc.store.add_document(USER_A, "user", "복학안내.pdf", 2, "h-upload", [
+        Chunk(1, 0, "복학신청 기간과 등록금 납부 안내"),
+        Chunk(2, 1, "복학 신청 방법 일반 복학 온라인 신청 증빙 서류 없음 제대 복학 1. 병적증명서 2. 주민등록초본"),
+        Chunk(2, 2, "4. 전역 예정증명서 질병 복학 교무학사팀 방문 신청 병원의 진단서"),
+    ])
+    svc.reindex()
+    svc.ask(USER_A, "복학 신청을 할라믄 어떤 자료가 필요함?", "mine")
+    page2 = [t for f, p, t in seen["pages"] if f == "복학안내.pdf" and p == 2]
+    assert page2 and "병적증명서" in page2[0] and "진단서" in page2[0]  # 두 조각이 한 쪽으로 합쳐짐
+    assert len({(f, p) for f, p, _ in seen["pages"]}) == len(seen["pages"])  # 같은 쪽은 한 번만
