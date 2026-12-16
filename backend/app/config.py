@@ -69,6 +69,9 @@ class Settings:
     anthropic_model: str = field(default_factory=lambda: os.getenv("ANTHROPIC_MODEL") or "claude-sonnet-5-5")
     gemini_api_key: str | None = field(default_factory=lambda: os.getenv("GEMINI_API_KEY") or None)
     gemini_model: str = field(default_factory=lambda: os.getenv("GEMINI_MODEL") or "gemini-3.5-flash-lite")
+    # 생각 수준: low(기본, 빠름) / medium / high. 빈 값이면 모델 기본값(동적, 느릴 수 있음)
+    gemini_thinking_level: str | None = field(
+        default_factory=lambda: os.getenv("GEMINI_THINKING_LEVEL", "low").strip() or None)
     # 프롬프트 v2의 일반 대화 허용. 켜 두면 관련 자료가 없어도 AI를 불러 인사·소개·일반 질문에 답하게 한다.
     # 학교 사실은 여전히 자료 근거로만 답한다 (프롬프트 제약). 근거 인용 방식(none)에서는 효과 없음.
     general_chat: bool = field(default_factory=lambda: _env_bool("GENERAL_CHAT", True))

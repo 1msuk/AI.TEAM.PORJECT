@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -17,6 +18,8 @@ import httpx
 
 from .retriever import SearchHit
 from .text import split_sentences, tokenize
+
+log = logging.getLogger("app.llm")
 
 NOT_FOUND_TOKEN = "NOT_FOUND"
 GENERAL_TAG = "[일반]"  # 프롬프트 v2: 학교 자료와 무관한 일반 대화 답변 표시
@@ -123,7 +126,7 @@ class GeminiGenerator:
     name = "gemini"
 
     def __init__(self, api_key: str, model: str, system_prompt: str, timeout_s: float = 20.0,
-                 client: httpx.Client | None = None) -> None:
+                 client: httpx.Client | None = None, thinking_level: str | None = "low") -> None:
         if not api_key:
             raise ValueError("GEMINI_API_KEY가 설정되지 않았습니다.")
         if not model:
@@ -131,22 +134,27 @@ class GeminiGenerator:
         # 키는 주소(쿼리)가 아니라 헤더로 보낸다. 주소는 서버·프록시 로그에 남을 수 있다.
         self._headers = {"x-goog-api-key": api_key, "content-type": "application/json"}
         self.model, self.system_prompt = model, system_prompt
+        self.thinking_level = (thinking_level or "").strip().lower() or None
         self._client = client or httpx.Client(timeout=timeout_s)
 
     def generate(self, question: str, hits: list[SearchHit]) -> Generated:
+        config: dict = {"temperature": 0, "maxOutputTokens": 2048}
+        # Gemini 3 이후 모델은 답하기 전에 '생각'을 하고, 생각 토큰도 출력 한도에 들어간다.
+        # 기본값(동적)이면 느리고 답이 잘릴 수 있어 low로 줄인다. GEMINI_THINKING_LEVEL= (빈 값)이면 모델 기본값.
+        if self.thinking_level:
+            config["thinkingConfig"] = {"thinkingLevel": self.thinking_level}
         body = {
             "systemInstruction": {"parts": [{"text": self.system_prompt}]},
             "contents": [{"role": "user", "parts": [
                 {"text": f"[참고 자료]\n{format_context(hits)}\n\n[질문]\n{question}"}]}],
-            # 생각(thinking) 토큰도 출력 한도에 들어가는 모델이 있어 답변 길이보다 넉넉히 둔다.
-            "generationConfig": {"temperature": 0, "maxOutputTokens": 1024},
+            "generationConfig": config,
         }
         try:
             resp = self._client.post(GEMINI_URL.format(model=self.model), headers=self._headers, json=body)
         except httpx.HTTPError as exc:
             raise GenerationError(f"AI 서버 연결 실패: {type(exc).__name__}") from exc
         if resp.status_code != 200:
-            raise GenerationError(f"AI 서버 오류: HTTP {resp.status_code}")
+            raise GenerationError(f"AI 서버 오류: HTTP {resp.status_code}{_gemini_error_hint(resp)}")
         try:
             data = resp.json()
         except ValueError as exc:
@@ -158,15 +166,36 @@ class GeminiGenerator:
         parts = (candidates[0].get("content") or {}).get("parts") or []
         # thought=True 인 부분은 모델의 생각 요약이라 답변에서 뺀다.
         text = "".join(p.get("text", "") for p in parts if not p.get("thought")).strip()
+        finish = candidates[0].get("finishReason", "")
+        if not text:
+            # 빈 답을 '찾지 못함'으로 숨기지 않고 오류로 남겨 원인을 알 수 있게 한다.
+            raise GenerationError(f"AI가 빈 답을 보냈습니다 (finishReason={finish or '없음'})")
+        log.info("Gemini 응답: finishReason=%s, 글자 수=%d, 시작=%r", finish, len(text), text[:12])
         return parse_model_answer(text, len(hits))
+
+
+def _gemini_error_hint(resp: httpx.Response) -> str:
+    """오류 응답의 메시지 앞부분만 붙인다 (키·요청 본문은 남기지 않음)."""
+    try:
+        msg = (resp.json().get("error") or {}).get("message", "")
+    except ValueError:
+        return ""
+    return f" ({msg[:120]})" if msg else ""
 
 
 _CITE_RE = re.compile(r"\[(\d+)\]")
 
 
+_LEADING_MARKUP = re.compile(r"^[\s*_`'\"“”‘’>#-]+")
+
+
 def parse_model_answer(text: str, n_hits: int) -> Generated:
     text = (text or "").strip()
-    if text.startswith(GENERAL_TAG):
+    # 모델이 **[일반]** 처럼 꾸며서 보내도 알아보도록 앞쪽 마크다운 기호를 무시한다.
+    head = _LEADING_MARKUP.sub("", text)
+    if head.startswith(GENERAL_TAG):
+        text = head
+        text = re.sub(r"^\[일반\][*_`]*", GENERAL_TAG, text)
         # 일반 대화 답변: 근거가 없으므로 인용 번호를 지우고 found=False로 둔다.
         clean = _CITE_RE.sub("", text[len(GENERAL_TAG):]).strip()
         return Generated(clean, False, [], GENERAL) if clean else Generated("", False, [], NOT_FOUND)
@@ -184,7 +213,8 @@ def build_generator(settings) -> Generator:  # settings: config.Settings
                                   settings.llm_timeout_s)
     if settings.llm_provider == "gemini":
         prompt = load_prompt(settings.prompts_dir, settings.prompt_version)
-        return GeminiGenerator(settings.gemini_api_key or "", settings.gemini_model, prompt, settings.llm_timeout_s)
+        return GeminiGenerator(settings.gemini_api_key or "", settings.gemini_model, prompt, settings.llm_timeout_s,
+                               thinking_level=settings.gemini_thinking_level)
     if settings.llm_provider in {"none", "extractive"}:
         return ExtractiveGenerator()
     raise ValueError(f"지원하지 않는 LLM_PROVIDER: {settings.llm_provider}")

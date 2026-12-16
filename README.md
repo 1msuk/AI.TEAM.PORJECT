@@ -174,7 +174,7 @@ AI로 답변을 만들려면 `.env`에 아래 중 하나를 넣습니다. 키는
 
 | 사용할 AI | `.env` 설정 |
 |---|---|
-| Gemini | `LLM_PROVIDER=gemini`, `GEMINI_API_KEY`, `GEMINI_MODEL` (AI Studio에서 쓸 수 있는 모델 이름) |
+| Gemini | `LLM_PROVIDER=gemini`, `GEMINI_API_KEY`, `GEMINI_MODEL` (AI Studio에서 쓸 수 있는 모델 이름), `GEMINI_THINKING_LEVEL=low` (기본값. 생각을 줄여 빠르게 답함) |
 | Claude | `LLM_PROVIDER=anthropic`, `ANTHROPIC_API_KEY` |
 
 Gemini 무료 등급은 보낸 내용이 Google 제품 개선에 쓰일 수 있습니다. 실제 성적표 같은 개인정보는 보내지 않습니다.
@@ -391,6 +391,7 @@ MIN_COVERAGE=0.35 python tools/evaluate.py --name exp-04-coverage
 | 색인을 메모리에 두고 자료가 바뀔 때마다 전체 재구성 | 조각이 수만 개가 되면 느려짐 (현재 O(n)) | pgvector 근사 검색(hnsw) 또는 역색인 |
 | 표가 많은 PDF는 행이 깨질 수 있음 | 학사일정 표의 요일 일부가 다음 줄로 밀림 | 표 추출 도구 검토, 표는 CSV로 따로 적재 |
 | 요청 횟수 제한 없음 | 반복 호출로 비용 증가 가능 | 배포 시 사용자별 분당 요청 제한, AI 사용 한도 설정 |
+| Gemini 3 계열은 답하기 전에 '생각'을 하며, 생각 토큰도 출력 한도에 포함됨 | 기본 설정이면 느리고(10초 이상) 답이 비어 '찾지 못함'으로 보일 수 있었음 | `thinkingLevel=low` 기본 적용, 빈 답은 오류로 기록 (`finishReason` 포함) |
 | 프롬프트 v2의 질문 구분은 가짜 응답으로만 테스트 | 실제 모델이 학교 질문을 일반 답변으로 처리할 수 있음 | 실제 키로 평가 실행, `school_as_general` 0건 확인 |
 | Gemini·Claude API 실제 호출은 키가 없어 미확인 | 응답 형식이 다르면 파싱 실패 가능 | Day 6에 실제 키로 확인, 실패 시 오류 로그 확인 |
 | 업로드한 PDF 원본은 서버 디스크(`var/uploads`)에 저장 | 배포 서버가 재시작되면 원본 PDF 열기가 안 될 수 있음 (DB의 조각·검색은 유지) | Supabase Storage로 옮기기 |

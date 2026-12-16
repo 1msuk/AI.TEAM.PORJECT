@@ -77,3 +77,46 @@ def test_build_generator_selects_gemini():
     settings = replace(Settings(), llm_provider="gemini", gemini_api_key="k", gemini_model="m")
     gen = build_generator(settings)
     assert gen.name == "gemini" and gen.model == "m"
+
+
+def test_gemini_sends_low_thinking_level_by_default():
+    seen = {}
+
+    def handler(request):
+        seen["body"] = json.loads(request.read().decode())
+        return _reply({"text": "[일반] 안녕하세요"})
+
+    _gemini(handler).generate("안녕", [])
+    assert seen["body"]["generationConfig"]["thinkingConfig"] == {"thinkingLevel": "low"}
+
+
+def test_gemini_thinking_level_can_be_left_to_model():
+    seen = {}
+
+    def handler(request):
+        seen["body"] = json.loads(request.read().decode())
+        return _reply({"text": "[일반] 안녕하세요"})
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    GeminiGenerator("k", "m", "s", client=client, thinking_level=None).generate("안녕", [])
+    assert "thinkingConfig" not in seen["body"]["generationConfig"]
+
+
+def test_gemini_empty_answer_is_an_error_not_not_found():
+    """생각에 토큰을 다 써서 답이 비면 '찾지 못함'으로 숨기지 않고 원인을 남긴다."""
+    empty = httpx.Response(200, json={"candidates": [{"finishReason": "MAX_TOKENS",
+                                                      "content": {"parts": [{"text": "...", "thought": True}]}}]})
+    with pytest.raises(GenerationError, match="MAX_TOKENS"):
+        _gemini(lambda r: empty).generate("안녕", [])
+
+
+@pytest.mark.parametrize("text", ["**[일반]** 안녕하세요", "[일반]** 안녕하세요", "> [일반] 안녕하세요", "  [일반]안녕하세요"])
+def test_decorated_general_tag_is_recognized(text):
+    out = _gemini(lambda r: _reply({"text": text})).generate("안녕", [])
+    assert out.mode == "general" and out.text == "안녕하세요"
+
+
+def test_gemini_error_message_is_included():
+    bad = httpx.Response(400, json={"error": {"message": "Invalid value at 'generation_config.thinking_config'"}})
+    with pytest.raises(GenerationError, match="400.*thinking_config"):
+        _gemini(lambda r: bad).generate("안녕", [])
