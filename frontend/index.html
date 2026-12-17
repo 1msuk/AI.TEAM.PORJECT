@@ -175,6 +175,9 @@
   .source b { display: block; margin-bottom: 3px; color: var(--primary); }
   .source small { color: var(--muted); line-height: 1.5; }
   .meta { font-size: 11px; color: var(--muted); margin-top: 10px; }
+  .meta-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .copy-btn { border: 1px solid var(--line); background: #fff; color: var(--muted); font: inherit; font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 999px; cursor: pointer; }
+  .copy-btn:hover { color: var(--primary); border-color: #c7d2fe; }
   .fb { display: flex; gap: 6px; margin-top: 10px; align-items: center; flex-wrap: wrap; padding-top: 10px; border-top: 1px solid var(--line); }
   .fb input { flex: 1; min-width: 160px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; font: inherit; font-size: 13px; }
   .fb .done { font-size: 13px; color: var(--ok); font-weight: 600; }
@@ -752,8 +755,33 @@
         el("b", {}, en ? `📄 ${s.file} · p.${s.page}` : `📄 ${s.file} · ${s.page}쪽`), el("small", {}, s.excerpt)));
     }
     if (en && data.sources.length) card.append(el("div", { class: "meta" }, "Sources are Korean university documents."));
-    card.append(el("div", { class: "meta" }, en ? `${(data.latency_ms / 1000).toFixed(2)}s · prompt ${data.prompt_version}` : `${(data.latency_ms / 1000).toFixed(2)}초 · 프롬프트 ${data.prompt_version}`));
+    card.append(el("div", { class: "meta meta-row" },
+      el("span", {}, en ? `${(data.latency_ms / 1000).toFixed(2)}s · prompt ${data.prompt_version}` : `${(data.latency_ms / 1000).toFixed(2)}초 · 프롬프트 ${data.prompt_version}`),
+      copyButton(data, en)));
     card.append(feedbackBar(data.log_id, en));
+  }
+
+  /** 답변 복사 버튼: 답변 본문 + 근거(파일·쪽)를 클립보드에 넣는다 */
+  function copyButton(data, en = false) {
+    const label = en ? "Copy" : "복사";
+    const btn = el("button", { class: "copy-btn", type: "button", title: en ? "Copy answer" : "답변 복사" }, `📋 ${label}`);
+    btn.addEventListener("click", async () => {
+      let text = data.answer || "";
+      if (data.sources && data.sources.length) {
+        text += "\n\n" + (en ? "Sources:" : "근거:") + "\n" + data.sources.map((s) => en ? `- ${s.file} · p.${s.page}` : `- ${s.file} · ${s.page}쪽`).join("\n");
+      }
+      let ok = false;
+      try { await navigator.clipboard.writeText(text); ok = true; }
+      catch {   // 클립보드 API가 막힌 환경용 예비 방법
+        const ta = el("textarea", { style: "position:fixed;opacity:0" }); ta.value = text;
+        document.body.append(ta); ta.select();
+        try { ok = document.execCommand("copy"); } catch {}
+        ta.remove();
+      }
+      btn.textContent = ok ? (en ? "✓ Copied" : "✓ 복사됨") : (en ? "Copy failed" : "복사 실패");
+      setTimeout(() => { btn.textContent = `📋 ${label}`; }, 1500);
+    });
+    return btn;
   }
 
   /** 피드백 줄: 👍 바로 전송 / 👎 의견 입력 후 전송 */
