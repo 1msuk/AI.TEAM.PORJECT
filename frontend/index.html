@@ -72,13 +72,14 @@
   .page-head p { margin: 6px 0 0; color: var(--muted); font-size: 14px; }
 
   /* 히어로 (질문하기 탭 맨 위) */
-  .hero { position: relative; overflow: hidden; border-radius: 24px; padding: 40px 32px; margin-bottom: 24px;
+  .hero { position: relative; overflow: hidden; border-radius: 20px; padding: 24px 28px; margin-bottom: 18px;
           background: radial-gradient(120% 140% at 100% 0%, #dbe4ff 0%, transparent 55%), linear-gradient(180deg, #ffffff, #f3f6ff); border: 1px solid var(--line); }
   .eyebrow { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: var(--primary); background: #fff; border: 1px solid #dbe3ff; padding: 5px 10px; border-radius: 999px; }
-  .hero h2 { margin: 0 0 12px; font-size: clamp(28px, 5vw, 44px); line-height: 1.2; font-weight: 800; letter-spacing: -.035em; }
+  .hero h2 { margin: 0 0 8px; font-size: clamp(22px, 3.4vw, 32px); line-height: 1.2; font-weight: 800; letter-spacing: -.035em; }
   .hero h2 em { font-style: normal; color: var(--primary); }
-  .hero p { margin: 0; max-width: 720px; color: var(--muted); font-size: 15px; line-height: 1.7; word-break: keep-all; }
-  .hero-actions { display: flex; gap: 8px; margin-top: 22px; flex-wrap: wrap; }
+  .br-mobile { display: none; }   /* 넓은 화면에서는 제목을 한 줄로 */
+  .hero p { margin: 0; max-width: 720px; color: var(--muted); font-size: 14px; line-height: 1.65; word-break: keep-all; }
+  .hero-actions { display: flex; gap: 8px; margin-top: 16px; flex-wrap: wrap; }
 
   /* 질문하기 탭 2단 배치 (PC) — 왼쪽: 질문·답변 / 오른쪽: 많이 묻는 질문·TIP */
   .ask-layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 20px; align-items: start; }
@@ -90,7 +91,8 @@
   .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; margin-bottom: 14px; box-shadow: var(--shadow); }
   .aside .card { margin-bottom: 0; }
   .card-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 12px; font-size: 15px; font-weight: 700; }
-  .card-title small { font-size: 12px; font-weight: 500; color: var(--muted); }
+  .card-title small { font-size: 12px; font-weight: 500; color: var(--muted); text-align: right; word-break: keep-all; }
+  .card-title { white-space: normal; } .card-title > :not(small) { white-space: nowrap; }
 
   .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; background: var(--primary); color: #fff; border: 1px solid var(--primary); border-radius: 12px; padding: 0 18px; min-height: 44px; font-weight: 700; font-size: 14px; cursor: pointer; transition: background .15s, transform .05s; }
   .btn:hover { background: var(--primary-dark); }
@@ -155,12 +157,12 @@
      ========================================================================== */
   /* 대화창: 고정 높이 안에서 스크롤, 메시지는 아래쪽부터 쌓임 */
   .chat-panel { display: flex; flex-direction: column; padding-bottom: 14px; }
-  .chat-log { height: min(62vh, 620px); overflow-y: auto; display: flex; flex-direction: column; padding: 4px 6px 8px; margin: 0 -6px; background: #f8fafc; border: 1px solid var(--line); border-radius: 12px; scroll-behavior: smooth; }
+  .chat-log { height: min(74vh, 820px); overflow-y: auto; display: flex; flex-direction: column; padding: 4px 6px 8px; margin: 0 -6px; background: #f8fafc; border: 1px solid var(--line); border-radius: 12px; scroll-behavior: smooth; }
   .chat-log > :first-child { margin-top: auto; }   /* 메시지가 적을 때 아래쪽에 붙임 */
   .chat-log .empty { border: 0; background: none; margin: auto 0; }
   .msg-a { align-self: flex-start; max-width: 92%; margin: 0 0 6px; border-radius: 16px 16px 16px 4px; }
   .chat-input { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px; }
-  .empty { text-align: center; color: var(--muted); font-size: 14px; padding: 32px 16px; border: 1.5px dashed var(--line); border-radius: var(--radius); background: #fff; }
+  .empty { word-break: keep-all; text-align: center; color: var(--muted); font-size: 14px; padding: 32px 16px; border: 1.5px dashed var(--line); border-radius: var(--radius); background: #fff; }
   .empty svg { color: #cbd5e1; margin-bottom: 8px; }
   .msg-q { text-align: right; margin: 14px 0 6px; }
   .msg-q span { display: inline-block; background: var(--primary); color: #fff; padding: 10px 14px; border-radius: 16px 16px 4px 16px; max-width: 85%; text-align: left; line-height: 1.5; font-size: 14px; }
@@ -245,13 +247,14 @@
   @media (max-width: 860px) {
     .ask-layout, .docs-layout, .stats-row { grid-template-columns: 1fr; }
     .aside { position: static; }
-    .chat-log { height: 60vh; }
+    .chat-log { height: 70vh; }
     .grid { grid-template-columns: repeat(2, 1fr); }
   }
   @media (max-width: 640px) {
     .top-nav { display: none; }
     main { padding: 16px 14px 96px; }
-    .hero { padding: 28px 20px; border-radius: 20px; }
+    .hero { padding: 20px 18px; border-radius: 18px; }
+    .br-mobile { display: inline; }
     .hero-actions .btn { flex: 1; }
     footer { padding-bottom: 72px; }
     .bottom-nav { display: flex; position: fixed; bottom: 0; left: 0; right: 0; z-index: 10; background: rgba(255,255,255,.95); backdrop-filter: blur(10px); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
@@ -288,7 +291,7 @@
   <section id="tab-ask" class="tab active">
     <!-- 히어로 -->
     <div class="hero">
-      <h2>헷갈리는 학사 정보,<br><em>자료에서 바로</em> 찾기.</h2>
+      <h2>헷갈리는 학사 정보,<br class="br-mobile"> <em>자료에서 바로</em> 찾기.</h2>
       <p>수강 정정, 휴학, 장학금처럼 자주 묻는 내용을 학교 자료와 내가 올린 PDF 안에서만 찾아 답해요.<br>근거 카드를 누르면 원문의 해당 쪽이 열려요.</p>
       <div class="hero-actions">
         <button class="btn" id="hero-ask">
@@ -305,7 +308,7 @@
     <div class="ask-layout">
       <!-- 왼쪽: 대화창 (메신저처럼 새 메시지가 아래에 쌓이고, 입력창은 맨 아래) -->
       <div class="card chat-panel" id="chat-panel">
-        <div class="card-title">대화 <small>Enter 전송 · Shift+Enter 줄바꿈 · 영어로 물으면 영어로 답해요</small></div>
+        <div class="card-title"><span>대화</span> <small>Enter 전송 · Shift+Enter 줄바꿈 · 영어로 물으면 영어로 답해요</small></div>
         <!-- 질문·답변이 쌓이는 곳 (최신이 맨 아래, 자동으로 아래로 스크롤). 비어 있으면 안내 표시 -->
         <div id="chat" class="chat-log" aria-live="polite">
           <div class="empty" id="chat-empty">
