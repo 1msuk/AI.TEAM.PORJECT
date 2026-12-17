@@ -309,7 +309,7 @@
     <div class="ask-layout">
       <!-- 왼쪽: 대화창 (메신저처럼 새 메시지가 아래에 쌓이고, 입력창은 맨 아래) -->
       <div class="card chat-panel" id="chat-panel">
-        <div class="card-title">대화 <small>Enter 전송 · Shift+Enter 줄바꿈</small></div>
+        <div class="card-title">대화 <small>Enter 전송 · Shift+Enter 줄바꿈 · 영어로 물으면 영어로 답해요</small></div>
         <!-- 질문·답변이 쌓이는 곳 (최신이 맨 아래, 자동으로 아래로 스크롤). 비어 있으면 안내 표시 -->
         <div id="chat" class="chat-log" aria-live="polite">
           <div class="empty" id="chat-empty">
@@ -330,7 +330,7 @@
             <button class="chip" data-scope="mine">내 자료</button>
           </div>
           <form class="ask" id="ask-form">
-            <textarea id="question" maxlength="300" placeholder="예) 휴학 신청 언제까지야? · English OK" aria-label="질문"></textarea>
+            <textarea id="question" maxlength="300" placeholder="예) 휴학 신청 언제까지야?" aria-label="질문"></textarea>
             <button class="btn" id="ask-btn" type="submit">질문</button>
           </form>
           <div class="counter"><span id="q-count">0</span>/300</div>
@@ -351,10 +351,11 @@
           <p class="faq-note" id="faq-note"></p>
         </div>
 
+        <!-- TIP: 학교·범위를 고르기 전/후로 내용이 바뀜 (renderTip 참고) -->
         <div class="tip">
           <b>💡 TIP</b>
-          <h3>학교와 범위를 먼저 골라 보세요</h3>
-          <p>입력창 위에서 학교를 고르면 그 학교 자료만 찾아요. 강의계획서 같은 PDF를 올린 뒤 범위를 '내 자료'로 고르면 그 파일 안에서만 답해요. 영어로 물으면 영어로 답해요.</p>
+          <h3 id="tip-title">학교와 범위를 먼저 골라 보세요</h3>
+          <p id="tip-body">입력창 위에서 학교를 고르면 그 학교 자료만 찾아요. 강의계획서 같은 PDF를 올린 뒤 범위를 '내 자료'로 고르면 그 파일 안에서만 답해요.</p>
         </div>
 
         <p class="disclaimer">답변은 올라온 자료를 기준으로 만들어집니다. 등록금 납부, 신청 마감처럼 중요한 일정은 학교 공지에서 한 번 더 확인하세요.</p>
@@ -553,7 +554,29 @@
   document.querySelectorAll("[data-scope]").forEach((chip) => chip.addEventListener("click", () => {
     scope = chip.dataset.scope;
     document.querySelectorAll("[data-scope]").forEach((c) => c.classList.toggle("active", c === chip));
+    rangePicked = true; renderTip();
   }));
+
+  // TIP 상자 — 학교·범위를 고르기 전에는 '먼저 골라 보세요', 고른 뒤에는 그 범위에 맞는 사용 팁
+  let rangePicked = false;   // 이번 방문에서 학교나 범위를 직접 골랐는지 (저장된 학교가 있어도 true)
+  function renderTip() {
+    let title, body;
+    if (!rangePicked) {
+      title = "학교와 범위를 먼저 골라 보세요";
+      body = "입력창 위에서 학교를 고르면 그 학교 자료만 찾아요. 강의계획서 같은 PDF를 올린 뒤 범위를 '내 자료'로 고르면 그 파일 안에서만 답해요.";
+    } else if (scope === "mine") {
+      title = "내 PDF 안에서만 답해요";
+      body = "자료 탭에서 강의계획서·공지 같은 PDF를 올린 뒤 질문하세요. '평가 비율이랑 팀플 여부만 정리해 줘'처럼 필요한 것만 콕 집어 물으면 더 정확해요.";
+    } else if (school) {
+      title = `${schoolLabel(school)} 자료에서 찾고 있어요`;
+      body = "답 아래 근거 카드를 누르면 원문 해당 쪽이 열려요. 신청 마감처럼 중요한 날짜는 원문에서 한 번 더 확인하세요. 자료에 없는 내용은 '찾지 못함'과 함께 학사 문의처를 알려 드려요.";
+    } else {
+      title = "질문에 학교 이름을 넣어 보세요";
+      body = "전체 학교 자료에서 찾는 중이에요. '계대 휴학 신청 기간'처럼 질문에 학교 이름이나 줄임말을 넣으면 그 학교 자료에서 답해요.";
+    }
+    $("#tip-title").textContent = title;
+    $("#tip-body").textContent = body;
+  }
 
   // ==========================================================================
   // 3. 질문하기
@@ -626,7 +649,7 @@
 
   /** 학교 선택이 바뀐 뒤 화면 전체를 맞춘다 (질문 탭의 안내·FAQ, 자료 탭의 학교별 목록) */
   function onSchoolChanged() {
-    renderFaq(); renderSchoolNote();
+    renderFaq(); renderSchoolNote(); renderTip();
     if (listMode === "school") { browseSchool = school || browseSchool; loadDocs(); }
   }
 
@@ -648,10 +671,12 @@
     let saved = null;
     try { saved = localStorage.getItem(SCHOOL_KEY); } catch {}
     school = saved !== null && (saved === ALL_SCHOOLS || schools.includes(saved)) ? saved : schools[0];
+    if (saved !== null) rangePicked = true;   // 전에 고른 학교가 저장돼 있으면 이미 범위를 정한 것으로 봄
     select.value = school;
     select.addEventListener("change", () => {
       school = select.value;
       try { localStorage.setItem(SCHOOL_KEY, school); } catch {}
+      rangePicked = true;
       onSchoolChanged();
     });
     $("#school-row").hidden = false;
@@ -661,7 +686,7 @@
       for (const d of docs) if (d.scope === "school") { const k = d.filename.split("_")[0]; schoolDocCount[k] = (schoolDocCount[k] || 0) + 1; }
     } catch {}
     browseSchool = school || schools[0];
-    renderFaq(); renderSchoolNote();
+    renderFaq(); renderSchoolNote(); renderTip();
   }
   loadSchools();
 
