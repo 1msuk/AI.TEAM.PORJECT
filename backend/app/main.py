@@ -59,7 +59,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         yield
         store.close()
 
-    app = FastAPI(title="근거형 문서 질의응답", lifespan=lifespan)
+    app = FastAPI(title="학사톡", lifespan=lifespan)
 
     def service_dep(request: Request) -> QAService:
         return request.app.state.service

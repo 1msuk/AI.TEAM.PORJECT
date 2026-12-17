@@ -12,7 +12,7 @@ def test_health_reports_loaded_school_data(client):
 
 def test_index_page_is_served(client):
     res = client.get("/")
-    assert res.status_code == 200 and "근거형 문서 질의응답" in res.text
+    assert res.status_code == 200 and "학사톡" in res.text
 
 
 def test_ask_returns_contract_with_page_source(client):
