@@ -255,7 +255,7 @@ class Store:
             "SELECT COUNT(*), COALESCE(SUM(found), 0), COALESCE(AVG(latency_ms), 0) FROM chat_logs"
         ).fetchone()
         errors = c.execute("SELECT COUNT(*) FROM chat_logs WHERE error IS NOT NULL").fetchone()[0]
-        general = c.execute("SELECT COUNT(*) FROM chat_logs WHERE answer_mode = 'general'").fetchone()[0]
+        general = c.execute("SELECT COUNT(*) FROM chat_logs WHERE answer_mode IN ('general', 'crisis', 'moderated')").fetchone()[0]
         latencies = [r[0] for r in c.execute("SELECT latency_ms FROM chat_logs ORDER BY latency_ms")]
         p95 = latencies[min(len(latencies) - 1, int(len(latencies) * 0.95))] if latencies else 0
         fb_total, fb_up = c.execute(

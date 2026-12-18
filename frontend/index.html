@@ -237,6 +237,11 @@
   .state.ok { color: var(--ok); background: #e9f8ee; } .state.warn { color: var(--warn); background: var(--accent-weak); } .state.bad { color: var(--bad); background: #fdecec; }
   .stats-row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 14px; }
   /* 대시보드 - 최근 질문과 답변 */
+  .msg-a.crisis { border-color: #f4b6b6; background: #fff7f7; }
+  .msg-a.crisis .answer { white-space: pre-wrap; }
+  .crisis-calls { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .crisis-calls .btn { text-decoration: none; font-size: 13px; }
+  html[data-theme="dark"] .msg-a.crisis { border-color: #5b2424; background: #1f1416; }
   .logs-card { margin-top: 16px; }
   .logs-card .card-title { flex-wrap: wrap; gap: 8px; }
   .log-filters { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -253,7 +258,7 @@
   .log-fb .up { color: var(--ok); background: #e9f8ee; } .log-fb .down { color: var(--bad); background: #fdecec; }
   .log-fb .cmt { width: 100%; color: var(--text); background: var(--track); border-radius: 8px; padding: 6px 10px; }
   .mode-b { font-weight: 700; padding: 1px 7px; border-radius: 6px; background: var(--track); }
-  .mode-b.grounded { color: var(--ok); } .mode-b.not_found { color: var(--warn); } .mode-b.error { color: var(--bad); } .mode-b.general { color: var(--primary); }
+  .mode-b.grounded { color: var(--ok); } .mode-b.not_found { color: var(--warn); } .mode-b.error { color: var(--bad); } .mode-b.general { color: var(--primary); } .mode-b.crisis { color: var(--bad); } .mode-b.moderated { color: var(--muted); }
   html[data-theme="dark"] .log-fb .up { background: #13291c; } html[data-theme="dark"] .log-fb .down { background: #3a1717; }
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
   th, td { text-align: left; padding: 10px 6px; border-bottom: 1px solid var(--line); }
@@ -868,6 +873,21 @@
     const general = data.mode === "general";
     const en = data.lang === "en";
     card.replaceChildren();
+    // 위기 신호(자살·자해 등): 학사 답변 대신 상담 연락처. 누르면 바로 전화가 걸리게 한다.
+    if (data.mode === "crisis") {
+      card.classList.add("crisis");
+      card.append(el("div", { class: "answer" }, data.answer),
+        el("div", { class: "crisis-calls" },
+          el("a", { class: "btn", href: "tel:109" }, "📞 109 자살예방 상담"),
+          el("a", { class: "btn outline", href: "tel:15770199" }, "📞 1577-0199 정신건강 위기상담"),
+          el("a", { class: "btn outline", href: "tel:1388" }, "📞 1388 청소년 상담")));
+      return;
+    }
+    // 부적절한 표현: 정해진 안내 문장만 보여 준다 (피드백·복사 없음)
+    if (data.mode === "moderated") {
+      card.append(el("div", { class: "answer" }, data.answer));
+      return;
+    }
     if (general) card.append(el("span", { class: "general-badge", title: "학교 학사 자료를 찾아서 한 답변이 아닙니다." }, en ? "💬 General answer · not from school documents" : "💬 일반 답변 · 학교 자료 근거 없음"));
     card.append(el("div", { class: `answer${data.found || general ? "" : " notfound"}` }, data.answer));
     for (const s of data.sources) {
@@ -1110,7 +1130,7 @@
   }
   // ---------- 대시보드: 최근 질문과 답변 ----------
   let logItems = [], logFilter = "all";
-  const MODE_LABEL = { grounded: "자료 근거", general: "일반 대화", not_found: "찾지 못함", error: "오류" };
+  const MODE_LABEL = { grounded: "자료 근거", general: "일반 대화", not_found: "찾지 못함", error: "오류", crisis: "상담 안내", moderated: "표현 안내" };
   document.querySelectorAll("[data-log-filter]").forEach((b) => b.addEventListener("click", () => {
     logFilter = b.dataset.logFilter;
     document.querySelectorAll("[data-log-filter]").forEach((x) => x.classList.toggle("active", x === b));

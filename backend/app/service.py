@@ -16,6 +16,7 @@ from .llm import ENGLISH_DIRECTIVE, GENERAL, GROUNDED, NOT_FOUND, GenerationErro
 from .pdf_loader import PdfError, chunk_pages, extract_pages
 from .schools import contact_line, detect_school
 from .retriever import BM25Index, IndexedChunk, SearchHit
+from . import safety
 from .store import SCHOOL_OWNER, DocumentRow, Store
 from .text import is_english, numbers_in, split_sentences, tokenize
 from .verifier import verify
@@ -150,6 +151,23 @@ class QAService:
         verified: bool | None = None
         answer, found, sources, mode = "", False, [], NOT_FOUND
 
+        # 1) 안전 점검: 자살·자해 신호는 상담 연락처, 욕설·비하는 정중한 안내. AI는 부르지 않는다.
+        #    (AI가 이런 질문을 차단해 '오류'로 끝나던 문제도 함께 막는다)
+        flagged = safety.check(question)
+        if flagged:
+            return self._fixed_reply(owner_id, scope, question, school, safety.message(flagged, is_english(question)),
+                                     flagged, started)
+
+        # 2) "내 자료 요약해줘", "내가 올린 PDF에서…"처럼 내 자료를 가리키면 범위를 '내 자료'로 바꾼다.
+        my_docs = [d for d in self.store.list_documents(owner_id) if d.scope == "user" and d.owner_id == owner_id]
+        if mentions_my_documents(question):
+            scope = "mine"
+        if scope == "mine" and not my_docs:
+            return self._fixed_reply(owner_id, scope, question, school,
+                                     "아직 올린 자료가 없어요. 자료 탭에서 PDF를 올린 뒤 다시 물어봐 주세요. "
+                                     "올린 파일은 '내 자료' 범위로 질문하면 그 파일 안에서만 찾아 답해요.",
+                                     NOT_FOUND, started)
+
         # 질문에 학교 이름("난 대가대야", "계대 장학금")이 있으면 그 학교로 검색한다. 화면에서 고른 학교보다 우선.
         # 돌려준 school 값으로 화면이 선택 상자를 바꿔, 다음 질문부터도 그 학교로 찾게 한다.
         mentioned = detect_school(question, set(self.schools()))
@@ -174,8 +192,25 @@ class QAService:
 
         top_k = self.settings.top_k_llm if is_llm else self.settings.top_k
         threshold = self.settings.min_coverage_llm if is_llm else self.settings.min_coverage
-        hits = self.index.search(search_query, self._allowed_documents(owner_id, scope, school), top_k)
+        allowed = self._allowed_documents(owner_id, scope, school)
+        hits = self.index.search(search_query, allowed, top_k)
+        # 내 자료가 있으면 전체 범위에서도 내 자료 조각에 자리를 남겨 둔다.
+        # 학교 자료가 훨씬 많아서 "전과" 같은 질문이 학교 자료에만 밀려 내 자료가 빠지던 문제를 막는다.
+        if scope == "all" and my_docs:
+            mine_ids = {d.id for d in my_docs}
+            my_hits = [h for h in self.index.search(search_query, mine_ids, 2) if h.coverage >= 0.5]
+            if my_hits:
+                keys = {(h.chunk.document_id, h.chunk.chunk_id) for h in my_hits}
+                hits = my_hits + [h for h in hits if (h.chunk.document_id, h.chunk.chunk_id) not in keys]
+                hits = hits[:top_k]
         relevant = [h for h in hits if h.coverage >= threshold]
+        # "요약해줘·정리해줘·무슨 내용이야" + 내 자료 범위: 검색어가 문서 내용과 겹치지 않아 검색이 실패하므로
+        # 가장 최근에 올린(또는 질문에 이름이 나온) 내 파일의 앞쪽 페이지를 그대로 넘겨 요약하게 한다.
+        if scope == "mine" and is_llm and (asks_for_summary(question) or not relevant):
+            doc = pick_my_document(question, my_docs)
+            relevant = [SearchHit(c, 1.0, 1.0) for c in self.index.document_pages(doc.id, self.settings.summary_pages)]
+            if asks_for_summary(question):
+                ask_text += f"\n(참고 자료는 사용자가 올린 '{doc.filename}' 파일입니다. 이 파일의 핵심 내용을 요약해 주세요.)"
         if is_llm:
             relevant = self._expand_to_pages(relevant)
         # 관련 자료가 없어도 AI 생성기라면 부른다: 인사·소개·일반 질문은 프롬프트가 [일반]으로 답하고,
@@ -234,6 +269,19 @@ class QAService:
             "prompt_version": self.settings.prompt_version,
         }
 
+    def _fixed_reply(self, owner_id: str, scope: str, question: str, school: str | None, answer: str, mode: str,
+                     started: float) -> dict:
+        """AI를 부르지 않고 정해진 문장으로 답한다 (위기 안내, 부적절한 표현 안내, 올린 자료 없음)."""
+        latency_ms = int((time.perf_counter() - started) * 1000)
+        log_id = self.store.add_log(
+            owner_id=owner_id, scope=scope, user_input=question, ai_output=answer, found=False, sources=[],
+            latency_ms=latency_ms, prompt_version=self.settings.prompt_version, generator="rule", verified=None,
+            error=None, answer_mode=mode, school=school or None,
+        )
+        return {"answer": answer, "sources": [], "found": False, "mode": mode, "school": school or None,
+                "lang": "en" if is_english(question) else "ko", "log_id": log_id, "latency_ms": latency_ms,
+                "prompt_version": self.settings.prompt_version}
+
     def _fallback_message(self, school: str | None, *, english: bool, error: bool) -> str:
         """찾지 못함·오류 안내. 학교를 알면 그 학교 학사 담당 부서 전화번호를 알려 준다."""
         if english:
@@ -251,6 +299,12 @@ class QAService:
         """대시보드용 최근 질문·답변·피드백. 누구나 보는 화면이므로 질문·의견 속 긴 숫자(학번·전화번호)와 이메일은 가린다."""
         items = self.store.recent_logs(limit)
         for it in items:
+            if it["mode"] == safety.CRISIS:   # 위기 신호가 담긴 글은 공개 화면에 내용을 보이지 않는다
+                it["question"] = "(상담 연락처를 안내한 질문 · 내용 비공개)"
+                it["feedback"]["comments"] = []
+                continue
+            if it["mode"] == safety.MODERATED:
+                it["question"] = "(부적절한 표현이 포함된 질문 · 내용 비공개)"
             it["question"] = mask_private(it["question"])
             it["answer"] = it["answer"][:800]   # 답변은 학교 공식 자료(문의처 전화번호 등)라 가리지 않음
             it["feedback"]["comments"] = [mask_private(c)[:300] for c in it["feedback"]["comments"]]
@@ -322,6 +376,36 @@ class QAService:
 
 _LONG_NUMBER = re.compile(r"\d[\d\- ]{5,}\d")
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
+
+
+_MY_DOCS_RE = re.compile(
+    r"(내|제|나의|저의)\s*(가\s*)?(자료|파일|pdf|문서|글|업로드)"
+    r"|(내가|제가)\s*(올린|업로드한|넣은|첨부한)"
+    r"|(올린|업로드한|첨부한)\s*(자료|파일|pdf|문서|글)",
+    re.IGNORECASE,
+)
+_SUMMARY_RE = re.compile(r"요약|정리해|핵심|간추|줄여|무슨\s*내용|어떤\s*내용|내용\s*(알려|설명|뭐)|summar", re.IGNORECASE)
+
+
+def mentions_my_documents(question: str) -> bool:
+    """'내 자료', '내가 올린 PDF', '업로드한 파일'처럼 사용자가 올린 자료를 가리키는지."""
+    return bool(_MY_DOCS_RE.search(question or ""))
+
+
+def asks_for_summary(question: str) -> bool:
+    return bool(_SUMMARY_RE.search(question or ""))
+
+
+def pick_my_document(question: str, docs: list[DocumentRow]):
+    """질문에 파일 이름의 낱말(2글자 이상)이 나오면 그 파일, 아니면 가장 최근에 올린 파일."""
+    q = (question or "").lower()
+    best, best_hits = None, 0
+    for d in docs:
+        stem = re.sub(r"\.pdf$", "", d.filename, flags=re.IGNORECASE).lower()
+        hits = sum(1 for w in re.findall(r"[0-9a-z가-힣]{2,}", stem) if w in q)
+        if hits > best_hits:
+            best, best_hits = d, hits
+    return best or max(docs, key=lambda d: d.created_at or "")
 
 
 def mask_private(text: str | None) -> str:

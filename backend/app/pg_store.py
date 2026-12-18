@@ -229,7 +229,7 @@ class PgStore:
         with self._pool.connection() as conn:
             total, found, avg_ms, errors, general = conn.execute(
                 "SELECT COUNT(*), COUNT(*) FILTER (WHERE found), COALESCE(AVG(latency_ms), 0),"
-                " COUNT(*) FILTER (WHERE error IS NOT NULL), COUNT(*) FILTER (WHERE answer_mode = 'general')"
+                " COUNT(*) FILTER (WHERE error IS NOT NULL), COUNT(*) FILTER (WHERE answer_mode IN ('general', 'crisis', 'moderated'))"
                 " FROM chat_logs"
             ).fetchone()
             # p95: store.py와 같은 규칙 (정렬 후 min(n-1, floor(n*0.95))번째 값)

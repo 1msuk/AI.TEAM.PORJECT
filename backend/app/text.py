@@ -60,6 +60,13 @@ _SUFFIXES = sorted(
     reverse=True,
 )
 QUESTION_STOPWORDS |= {"때", "할때", "뭘", "뭐", "어떤", "무슨", "누구", "누구랑", "누구와", "어디서", "어디에서", "받아야", "들어야", "필요해", "되나", "알고"}
+# 학교 자료 어디에나 나오거나 질문에서만 쓰는 말 ("우리학교 전과 관련된거 알려줘 언제부터 가능해?")
+# 이런 말이 점수를 차지하면 핵심어(전과)가 있는 자료가 밀려난다.
+QUESTION_STOPWORDS |= {
+    "우리", "우리학교", "학교", "관련", "관련된", "관련된거", "관련해서", "관련한", "가능", "가능해", "가능한지",
+    "가능한가요", "언제부터", "알려줄래", "설명해줘", "설명해", "궁금해", "궁금한데", "아니야",
+    "내", "제", "올린", "올린거", "업로드한", "자료", "파일", "문서", "요약", "요약해줘", "정리해줘",
+}
 
 
 def strip_suffix(word: str, rounds: int = 2) -> str:
@@ -115,6 +122,10 @@ def tokenize(text: str, drop_stopwords: bool = False) -> list[str]:
         tokens.append(word)
         if len(word) >= 3 and not word.isdigit():
             tokens.extend(word[i : i + 2] for i in range(len(word) - 1))
+        # 조사로 잘못 뗀 경우를 대비해 원래 어절의 끝 2글자도 넣는다.
+        # 예) "일반전과" → 조사 '과'를 떼어 "일반전"이 되면 "전과"로 검색이 안 되던 문제
+        if raw != word and len(raw) >= 3 and not raw.isdigit():
+            tokens.append(raw[-2:])
         tokens.extend(_canonical_extras(word))
     return tokens
 

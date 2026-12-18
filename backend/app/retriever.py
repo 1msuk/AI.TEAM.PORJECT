@@ -52,6 +52,20 @@ class BM25Index:
         with self._lock:
             self._chunks, self._tfs, self._df, self._avg_len = chunks, tfs, df, avg
 
+    def document_pages(self, document_id: str, max_pages: int = 6) -> list[IndexedChunk]:
+        """한 문서의 앞쪽 페이지들을 쪽 단위 글로 돌려준다 (내 자료 '요약해줘'처럼 검색어가 없는 질문용)."""
+        with self._lock:
+            chunks = [c for c in self._chunks if c.document_id == document_id]
+        pages: dict[int, list[IndexedChunk]] = {}
+        for c in chunks:
+            pages.setdefault(c.page, []).append(c)
+        out = []
+        for page in sorted(pages)[:max_pages]:
+            first = pages[page][0]
+            out.append(IndexedChunk(first.chunk_id, document_id, first.filename, page,
+                                    "\n".join(c.text for c in pages[page])))
+        return out
+
     def page_text(self, document_id: str, page: int) -> str:
         """한 쪽에 속한 조각들을 원래 순서대로 이어 붙인 글 (AI에게 쪽 전체를 넘길 때 쓴다)."""
         with self._lock:
