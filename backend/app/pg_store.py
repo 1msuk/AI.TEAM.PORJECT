@@ -19,7 +19,7 @@ from psycopg_pool import ConnectionPool
 
 from .pdf_loader import Chunk
 from .retriever import IndexedChunk
-from .store import SCHOOL_OWNER, DocumentRow
+from .store import SCHOOL_OWNER, DocumentRow, _log_dict
 
 REQUIRED_TABLES = ("documents", "chunks", "chat_logs", "feedback")
 log = logging.getLogger("app.pg_store")
@@ -206,6 +206,22 @@ class PgStore:
                 " comment = excluded.comment, created_at = now()",
                 (log_id, owner_id, rating, comment),
             )
+
+    def recent_logs(self, limit: int = 30) -> list[dict]:
+        """대시보드 '최근 질문과 답변' 목록 (store.py와 같은 형식). 사용자 ID는 내보내지 않는다."""
+        school_col = "l.school" if self._has_school else "NULL"
+        with self._pool.connection() as conn:
+            rows = conn.execute(
+                f"SELECT l.id, l.created_at, {school_col}, l.user_input, l.ai_output, l.answer_mode, l.found,"
+                " l.latency_ms, l.sources_json,"
+                " COUNT(f.id) FILTER (WHERE f.rating = 1), COUNT(f.id) FILTER (WHERE f.rating = -1),"
+                " COALESCE(array_agg(f.comment) FILTER (WHERE f.comment IS NOT NULL AND f.comment <> ''), '{}')"
+                " FROM chat_logs l LEFT JOIN feedback f ON f.log_id = l.id"
+                " GROUP BY l.id ORDER BY l.id DESC LIMIT %s", (limit,)
+            ).fetchall()
+        return [_log_dict(r[0], r[1].isoformat(timespec="seconds") if hasattr(r[1], "isoformat") else r[1],
+                          r[2], r[3], r[4], r[5], bool(r[6]), r[7], r[8] or [], r[9], r[10], list(r[11] or []))
+                for r in rows]
 
     def stats(self, days: int = 7) -> dict:
         """대시보드 지표. 질문 원문은 내보내지 않고 집계 값만 반환한다 (store.py와 같은 형식)."""

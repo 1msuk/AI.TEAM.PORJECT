@@ -247,6 +247,15 @@ class QAService:
             school, fallback=self.settings.not_found_contact)
 
     # ---------- 많이 묻는 질문 ----------
+    def recent_logs(self, limit: int = 30) -> list[dict]:
+        """대시보드용 최근 질문·답변·피드백. 누구나 보는 화면이므로 질문·의견 속 긴 숫자(학번·전화번호)와 이메일은 가린다."""
+        items = self.store.recent_logs(limit)
+        for it in items:
+            it["question"] = mask_private(it["question"])
+            it["answer"] = it["answer"][:800]   # 답변은 학교 공식 자료(문의처 전화번호 등)라 가리지 않음
+            it["feedback"]["comments"] = [mask_private(c)[:300] for c in it["feedback"]["comments"]]
+        return items
+
     def popular_questions(self, school: str | None = None, limit: int = 5) -> list[dict]:
         """최근 질문을 모아 많이 물은 순서로 돌려준다.
 
@@ -312,6 +321,13 @@ class QAService:
 
 
 _LONG_NUMBER = re.compile(r"\d[\d\- ]{5,}\d")
+_EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
+
+
+def mask_private(text: str | None) -> str:
+    """공개 대시보드에 보여 주기 전에 학번·전화번호 같은 긴 숫자와 이메일을 가린다."""
+    text = _EMAIL.sub("[이메일]", text or "")
+    return _LONG_NUMBER.sub("[숫자 가림]", text)
 
 
 def _shareable(text: str) -> bool:

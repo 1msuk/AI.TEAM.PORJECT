@@ -81,6 +81,16 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+def _log_dict(log_id, created_at, school, question, answer, mode, found, latency_ms, sources, up, down, comments) -> dict:
+    """recent_logs 한 줄 (SQLite·PostgreSQL 공통 형식)."""
+    return {
+        "id": log_id, "created_at": created_at, "school": school, "question": question, "answer": answer or "",
+        "mode": mode or ("grounded" if found else "not_found"), "latency_ms": latency_ms,
+        "sources": [{"file": x.get("file"), "page": x.get("page")} for x in (sources or [])][:3],
+        "feedback": {"up": int(up), "down": int(down), "comments": comments},
+    }
+
+
 @dataclass(frozen=True)
 class DocumentRow:
     id: str
@@ -223,6 +233,20 @@ class Store:
                 " comment = excluded.comment, created_at = excluded.created_at",
                 (log_id, owner_id, rating, comment, _now()),
             )
+
+    def recent_logs(self, limit: int = 30) -> list[dict]:
+        """대시보드 '최근 질문과 답변' 목록: 질문·답변·답변 유형·근거·피드백(좋아요/아쉬움 수, 의견). 사용자 ID는 내보내지 않는다."""
+        rows = self._conn.execute(
+            "SELECT l.id, l.created_at, l.school, l.user_input, l.ai_output, l.answer_mode, l.found,"
+            " l.latency_ms, l.sources_json,"
+            " COALESCE(SUM(CASE WHEN f.rating = 1 THEN 1 ELSE 0 END), 0),"
+            " COALESCE(SUM(CASE WHEN f.rating = -1 THEN 1 ELSE 0 END), 0),"
+            " GROUP_CONCAT(CASE WHEN f.comment IS NOT NULL AND f.comment <> '' THEN f.comment END, '\u001f')"
+            " FROM chat_logs l LEFT JOIN feedback f ON f.log_id = l.id"
+            " GROUP BY l.id ORDER BY l.id DESC LIMIT ?", (limit,)
+        ).fetchall()
+        return [_log_dict(r[0], r[1], r[2], r[3], r[4], r[5], bool(r[6]), r[7], json.loads(r[8] or "[]"),
+                          r[9], r[10], [c for c in (r[11] or "").split("\u001f") if c]) for r in rows]
 
     def stats(self, days: int = 7) -> dict:
         """대시보드 지표. 질문 원문은 내보내지 않고 집계 값만 반환한다."""

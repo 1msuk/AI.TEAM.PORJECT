@@ -236,6 +236,25 @@
   .kpi .state { display: inline-block; font-size: 12px; font-weight: 700; margin-top: 6px; padding: 2px 8px; border-radius: 6px; background: #f1f5f9; color: var(--muted); }
   .state.ok { color: var(--ok); background: #e9f8ee; } .state.warn { color: var(--warn); background: var(--accent-weak); } .state.bad { color: var(--bad); background: #fdecec; }
   .stats-row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 14px; }
+  /* 대시보드 - 최근 질문과 답변 */
+  .logs-card { margin-top: 16px; }
+  .logs-card .card-title { flex-wrap: wrap; gap: 8px; }
+  .log-filters { display: flex; gap: 6px; flex-wrap: wrap; }
+  .log-filters .chip { font-size: 12px; padding: 4px 10px; }
+  .log-item { border-top: 1px solid var(--line); padding: 14px 2px; }
+  .log-item:first-child { border-top: 0; }
+  .log-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+  .log-q { font-weight: 700; margin: 0 0 6px; word-break: keep-all; }
+  .log-a { margin: 0; font-size: 13px; color: var(--muted); white-space: pre-wrap; line-height: 1.6; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; cursor: pointer; }
+  .log-a.open { -webkit-line-clamp: unset; display: block; }
+  .log-src { font-size: 12px; color: var(--primary); margin-top: 4px; }
+  .log-fb { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; font-size: 12px; }
+  .log-fb .up, .log-fb .down { font-weight: 700; padding: 2px 8px; border-radius: 6px; }
+  .log-fb .up { color: var(--ok); background: #e9f8ee; } .log-fb .down { color: var(--bad); background: #fdecec; }
+  .log-fb .cmt { width: 100%; color: var(--text); background: var(--track); border-radius: 8px; padding: 6px 10px; }
+  .mode-b { font-weight: 700; padding: 1px 7px; border-radius: 6px; background: var(--track); }
+  .mode-b.grounded { color: var(--ok); } .mode-b.not_found { color: var(--warn); } .mode-b.error { color: var(--bad); } .mode-b.general { color: var(--primary); }
+  html[data-theme="dark"] .log-fb .up { background: #13291c; } html[data-theme="dark"] .log-fb .down { background: #3a1717; }
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
   th, td { text-align: left; padding: 10px 6px; border-bottom: 1px solid var(--line); }
   th { color: var(--muted); font-weight: 600; font-size: 12px; }
@@ -488,12 +507,24 @@
   <section id="tab-stats" class="tab">
     <div class="page-head">
       <h2>대시보드</h2>
-      <p>질문 수, 응답 속도, 만족도 같은 서비스 품질 지표입니다.</p>
+      <p>질문 수, 응답 속도, 만족도 같은 서비스 품질 지표와 실제로 들어온 질문·답변·피드백입니다.</p>
     </div>
     <div class="grid" id="kpis"></div>
     <div class="stats-row">
       <div class="card"><div class="card-title">프롬프트 버전별 비교</div><div id="by-version"></div></div>
       <div class="card"><div class="card-title">최근 7일 질문 수</div><div id="daily"></div></div>
+    </div>
+    <!-- 최근 질문과 답변: DB(chat_logs + feedback)에 쌓인 실제 기록. 사용자 ID는 안 보이고 학번·이메일은 가려짐 -->
+    <div class="card logs-card">
+      <div class="card-title"><span>최근 질문과 답변</span>
+        <div class="log-filters" role="group" aria-label="목록 거르기">
+          <button class="chip active" type="button" data-log-filter="all">전체</button>
+          <button class="chip" type="button" data-log-filter="fb">피드백 있음</button>
+          <button class="chip" type="button" data-log-filter="down">아쉬움</button>
+          <button class="chip" type="button" data-log-filter="nf">찾지 못함</button>
+        </div>
+      </div>
+      <div id="logs"></div>
     </div>
     <p class="notice" id="updated"></p>
   </section>
@@ -610,7 +641,7 @@
     for (const [k, v] of Object.entries(attrs)) {
       if (k === "class") node.className = v; else if (k.startsWith("on")) node.addEventListener(k.slice(2), v); else node.setAttribute(k, v);
     }
-    for (const child of children) node.append(child instanceof Node ? child : document.createTextNode(String(child)));
+    for (const child of children) if (child != null && child !== false) node.append(child instanceof Node ? child : document.createTextNode(String(child)));
     return node;
   }
 
@@ -1073,8 +1104,51 @@
           el("span", { style: `position:absolute;left:0;top:0;bottom:0;width:${(d.questions / max) * 100}%;background:var(--primary);border-radius:999px` })),
         el("b", { style: "min-width:24px;text-align:right" }, d.questions))) : [el("p", { class: "notice" }, "아직 기록이 없습니다.")]));
 
+      loadLogs();
       $("#updated").textContent = `마지막 갱신: ${new Date(s.updated_at).toLocaleString("ko-KR")} · 표본이 적을 때는 비율을 조심해서 해석하세요.`;
     } catch (err) { $("#kpis").replaceChildren(el("p", { class: "error" }, err.message)); }
+  }
+  // ---------- 대시보드: 최근 질문과 답변 ----------
+  let logItems = [], logFilter = "all";
+  const MODE_LABEL = { grounded: "자료 근거", general: "일반 대화", not_found: "찾지 못함", error: "오류" };
+  document.querySelectorAll("[data-log-filter]").forEach((b) => b.addEventListener("click", () => {
+    logFilter = b.dataset.logFilter;
+    document.querySelectorAll("[data-log-filter]").forEach((x) => x.classList.toggle("active", x === b));
+    renderLogs();
+  }));
+  async function loadLogs() {
+    $("#logs").replaceChildren(el("span", { class: "spinner" }));
+    try {
+      logItems = (await (await api("/api/logs?limit=50")).json()).items || [];
+      renderLogs();
+    } catch (err) { $("#logs").replaceChildren(el("p", { class: "error" }, err.message)); }
+  }
+  function renderLogs() {
+    const pick = { all: () => true, fb: (it) => it.feedback.up + it.feedback.down > 0,
+                   down: (it) => it.feedback.down > 0, nf: (it) => it.mode === "not_found" };
+    const items = logItems.filter(pick[logFilter]);
+    if (!items.length) {
+      $("#logs").replaceChildren(el("p", { class: "notice" }, logItems.length ? "조건에 맞는 기록이 없어요." : "아직 쌓인 질문이 없어요."));
+      return;
+    }
+    $("#logs").replaceChildren(...items.map((it) => {
+      const answer = el("p", { class: "log-a", title: "눌러서 전체 보기" }, it.answer || "(답변 없음)");
+      answer.addEventListener("click", () => answer.classList.toggle("open"));
+      const fb = el("div", { class: "log-fb" });
+      if (it.feedback.up) fb.append(el("span", { class: "up" }, `👍 도움이 됨 ${it.feedback.up}`));
+      if (it.feedback.down) fb.append(el("span", { class: "down" }, `👎 아쉬움 ${it.feedback.down}`));
+      it.feedback.comments.forEach((c) => fb.append(el("span", { class: "cmt" }, `💬 ${c}`)));
+      return el("div", { class: "log-item" },
+        el("div", { class: "log-meta" },
+          el("span", { class: `mode-b ${it.mode}` }, MODE_LABEL[it.mode] || it.mode),
+          it.school ? el("span", {}, it.school) : null,
+          el("span", {}, new Date(it.created_at).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })),
+          el("span", {}, `${(it.latency_ms / 1000).toFixed(1)}초`)),
+        el("p", { class: "log-q" }, `Q. ${it.question}`),
+        answer,
+        it.sources.length ? el("div", { class: "log-src" }, "📄 " + it.sources.map((x) => `${x.file} · ${x.page}쪽`).join(", ")) : null,
+        fb.childNodes.length ? fb : null);
+    }));
   }
 })();
 </script>

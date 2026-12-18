@@ -132,6 +132,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def stats(svc: QAService = Depends(service_dep)):
         return svc.store.stats()
 
+    @app.get("/api/logs")
+    def recent_logs(limit: int = 30, svc: QAService = Depends(service_dep)):
+        """대시보드 '최근 질문과 답변'. 사용자 ID는 빼고, 긴 숫자·이메일은 가려서 보낸다."""
+        return {"items": svc.recent_logs(max(1, min(limit, 100)))}
+
     if WEB_DIR.is_dir():
         app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
 
