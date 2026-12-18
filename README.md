@@ -216,13 +216,17 @@ Claude를 쓰려면 `LLM_PROVIDER = "anthropic"`, `ANTHROPIC_API_KEY`를 넣습�
 
 ### Supabase에 연결하기 (배포용)
 기본값은 `DB_BACKEND=sqlite`라서 키 없이 로컬에서 그대로 개발할 수 있습니다. 배포하거나 팀이 같은 데이터를 봐야 할 때만 바꿉니다.
-1. Supabase 대시보드 > **SQL Editor**에서 `database/supabase_schema.sql` 전체를 붙여 넣고 **Run**. Table Editor에 `documents`, `chunks`, `chat_logs`, `feedback` 네 표가 보이면 성공입니다.
+운영 프로젝트: `ai-team-project` (서울 ap-northeast-2, 2026-12-18 생성, 스키마 적용 완료).
+
+1. (새 프로젝트일 때만) Supabase 대시보드 > **SQL Editor**에서 `database/supabase_schema.sql` 전체를 붙여 넣고 **Run**. Table Editor에 `documents`, `chunks`, `chat_logs`, `feedback` 네 표가 보이면 성공입니다.
 2. 상단 **Connect** > **Session pooler**의 연결 문자열을 복사하고 `[YOUR-PASSWORD]`를 DB 비밀번호로 바꿉니다. (Direct connection은 IPv6 전용이라 안 될 수 있습니다.)
 3. `.env`(또는 Secrets)에 `DB_BACKEND=supabase`, `DATABASE_URL=복사한_문자열`을 넣고 다시 실행합니다. FastAPI 서버와 Streamlit 화면 모두 이 설정을 따릅니다.
 4. 질문 후 Table Editor의 `chat_logs`에 행이 생기면 연결된 것입니다.
 
 - 서버가 DB에 직접 접속하므로 publishable·secret 키는 지금 서버에서 쓰지 않습니다. 표에는 RLS가 켜져 있고 정책이 없어 publishable 키로는 아무 행도 읽거나 쓸 수 없습니다.
 - 표가 없으면 서버가 "supabase_schema.sql을 먼저 실행하세요"라는 메시지를 내고 멈춥니다.
+- **학교 자료는 서버가 켜질 때 `data/schools` 폴더와 똑같이 맞춥니다.** 새 PDF는 넣고, 내용이 바뀐 PDF는 옛 버전을 지우고 새로 넣고, 폴더에서 빠진 PDF는 지웁니다(사용자가 올린 자료는 건드리지 않음). 폴더가 비었거나 없으면 아무것도 지우지 않습니다.
+- **로컬 개발은 운영 DB에 붙이지 않습니다** (`DB_BACKEND=sqlite` 유지). 예전 자료 폴더를 가진 컴퓨터가 운영 DB에 붙으면 위 동기화가 최신 자료를 옛 버전으로 되돌립니다.
 - 테스트를 PostgreSQL로도 돌리려면 빈 테스트용 DB 주소를 넣습니다: `TEST_DATABASE_URL=postgresql://... pytest` (실제 Supabase 주소는 넣지 않습니다. 테스트가 표를 비웁니다.) CI는 PostgreSQL 컨테이너로 자동 실행합니다.
 
 ## 구조

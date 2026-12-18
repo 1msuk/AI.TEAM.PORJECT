@@ -46,9 +46,26 @@ class QAService:
         self.index.rebuild(self.store.all_chunks())
 
     def ingest_school_dir(self, directory: Path) -> list[str]:
-        """학교 기본 자료 폴더의 PDF를 적재한다. 같은 파일(해시)은 다시 넣지 않는다."""
+        """학교 기본 자료를 폴더와 똑같이 맞춘다. 폴더가 기준이다.
+
+        - 새 파일은 넣고, 같은 파일(해시)은 다시 넣지 않는다.
+        - 내용이 바뀐 파일(이름은 같고 해시가 다름)과 폴더에서 빠진 파일은 DB에서 지운다.
+          DB가 재시작 뒤에도 남는 Supabase에서는, 지우지 않으면 옛 버전 자료(예: 바뀌기 전 학사일정)도
+          함께 검색되어 틀린 날짜로 답할 수 있다.
+        - 폴더가 비어 있거나 없으면 아무것도 지우지 않는다 (설정 실수로 운영 DB를 비우지 않도록).
+        """
+        paths = sorted(directory.glob("*.pdf")) if directory.is_dir() else []
+        if not paths:
+            log.warning("학교 자료 폴더가 비어 있거나 없어 동기화를 건너뜁니다: %s", directory)
+            self.reindex()
+            return []
+        wanted = {(p.name, hashlib.sha256(p.read_bytes()).hexdigest()) for p in paths}
+        removed = [name for doc_id, name, sha in self.store.school_documents()
+                   if (name, sha) not in wanted and self.store.delete_school_document(doc_id)]
+        if removed:
+            log.info("학교 자료 %d개 삭제(폴더에서 빠졌거나 내용이 바뀜): %s", len(removed), ", ".join(sorted(removed)))
         added: list[str] = []
-        for path in sorted(directory.glob("*.pdf")):
+        for path in paths:
             try:
                 doc, created = self._add_pdf(SCHOOL_OWNER, "school", path.name, path.read_bytes(), reindex=False)
             except PdfError as exc:

@@ -131,6 +131,24 @@ class PgStore:
                 "SELECT COUNT(*) FROM documents WHERE owner_id = %s AND scope = 'user'", (owner_id,)
             ).fetchone()[0]
 
+    def school_documents(self) -> list[tuple[str, str, str]]:
+        """학교 기본 자료의 (id, 파일명, sha256) 목록. 폴더와 맞출 때 쓴다."""
+        with self._pool.connection() as conn:
+            rows = conn.execute(
+                "SELECT id::text, filename, sha256 FROM documents WHERE owner_id = %s AND scope = 'school'",
+                (SCHOOL_OWNER,),
+            ).fetchall()
+        return [(r[0], r[1], r[2]) for r in rows]
+
+    def delete_school_document(self, doc_id: str) -> bool:
+        """학교 기본 자료 한 건을 지운다. 조각은 on delete cascade로 같이 지워진다."""
+        with self._pool.connection() as conn, conn.transaction():
+            cur = conn.execute(
+                "DELETE FROM documents WHERE id::text = %s AND owner_id = %s AND scope = 'school'",
+                (doc_id, SCHOOL_OWNER),
+            )
+            return cur.rowcount > 0
+
     def delete_document(self, doc_id: str, owner_id: str) -> bool:
         with self._pool.connection() as conn, conn.transaction():
             cur = conn.execute(
